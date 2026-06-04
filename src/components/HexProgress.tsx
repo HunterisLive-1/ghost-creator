@@ -29,14 +29,17 @@ export function HexProgress({ steps, progress, progressColor, activeColor }: Pro
               style={{
                 flex: "1 1 120px",
                 minWidth: 100,
-                padding: "8px 10px",
+                padding: "9px 10px",
                 border: `2px solid ${color}`,
                 background: st === "active" ? theme.bgCard : theme.bgSec,
                 textAlign: "center",
                 fontSize: 10,
                 fontWeight: 700,
+                letterSpacing: 0.4,
                 color: st === "idle" ? theme.textHint : theme.textPri,
                 clipPath: "polygon(10% 0%, 90% 0%, 100% 50%, 90% 100%, 10% 100%, 0% 50%)",
+                filter: st === "active" || st === "done" ? `drop-shadow(0 0 7px ${color})` : "none",
+                transition: "filter .25s ease, background .25s ease, border-color .25s ease",
               }}
             >
               {i + 1}. {label.toUpperCase()}
@@ -44,14 +47,15 @@ export function HexProgress({ steps, progress, progressColor, activeColor }: Pro
           );
         })}
       </div>
-      <div style={{ height: 6, background: theme.border, borderRadius: 3 }}>
+      <div style={{ height: 6, background: "rgba(0,229,199,0.10)", border: `1px solid ${theme.glassBorder}`, borderRadius: 3, overflow: "hidden" }}>
         <div
           style={{
             height: "100%",
             width: `${pct}%`,
-            background: progressColor || theme.accentPri,
+            background: progressColor || theme.gradAccent,
             borderRadius: 3,
             transition: "width 0.3s",
+            boxShadow: `0 0 8px ${theme.accentSec}`,
           }}
         />
       </div>

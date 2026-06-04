@@ -29,8 +29,12 @@ function createWindow(apiBaseUrl: string) {
   });
 
   if (isDev) {
-    mainWindow.loadURL("http://localhost:5173");
-    mainWindow.webContents.openDevTools({ mode: "detach" });
+    mainWindow.loadURL("http://127.0.0.1:5173");
+    // DevTools no longer auto-opens (no extra window). Set GHOST_DEVTOOLS=1 to
+    // re-enable, or toggle at runtime with Ctrl+Shift+I / F12.
+    if (process.env.GHOST_DEVTOOLS === "1") {
+      mainWindow.webContents.openDevTools({ mode: "detach" });
+    }
   } else {
     mainWindow.loadFile(path.join(__dirname, "..", "dist", "index.html"));
   }

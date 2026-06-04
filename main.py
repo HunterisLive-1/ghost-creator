@@ -47,7 +47,7 @@ def run_documentary_cli(topic: str | None = None, upload: bool = False) -> None:
     if topic is None:
         topic = find_trending_topic()
     dur = int(config.get("target_duration", 180) or 180)
-    config.set("target_duration", max(60, min(dur, 600)))
+    config.set("target_duration", max(60, min(dur, 7200)))
 
     # --upload flag: force YouTube upload regardless of config.json setting
     if upload:

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, getApiBaseUrl } from "../api/client";
 import { theme } from "../theme/tokens";
 import { TimelineEditor } from "../editor/TimelineEditor";
@@ -93,17 +93,29 @@ export function EditorTab({ runDir, onClearRunDir }: Props) {
     }
   }, [runDir, loadRunEditor, loadRecentRuns]);
 
+  const pollTimerRef = useRef<number | null>(null);
+  const unmountedRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      unmountedRef.current = true;
+      if (pollTimerRef.current) window.clearTimeout(pollTimerRef.current);
+    };
+  }, []);
+
   const pollRerender = async (jobId: string, offset = 0) => {
+    if (unmountedRef.current) return;
     const res = await fetch(`${getApiBaseUrl()}/api/history/job/${jobId}?offset=${offset}`);
     const data = await res.json();
+    if (unmountedRef.current) return;
     if (data.logs?.length) {
-      setLogs((prev) => [...prev, ...data.logs.map((l: { message: string }) => l.message)]);
+      setLogs((prev) => [...prev, ...data.logs.map((l: { message: string }) => l.message)].slice(-1000));
     }
     if (data.done) {
       setRerendering(false);
       alert("Final video compiled successfully!");
     } else {
-      setTimeout(() => pollRerender(jobId, offset + (data.logs?.length || 0)), 600);
+      pollTimerRef.current = window.setTimeout(() => pollRerender(jobId, offset + (data.logs?.length || 0)), 600);
     }
   };
 
@@ -190,19 +202,32 @@ export function EditorTab({ runDir, onClearRunDir }: Props) {
 
 const styles: Record<string, React.CSSProperties> = {
   root: { padding: 20, height: "100%", overflow: "auto" },
-  title: { margin: "0 0 8px", color: theme.textPri, fontSize: 18 },
+  title: {
+    margin: "0 0 8px",
+    fontSize: 18,
+    fontWeight: 800,
+    backgroundImage: theme.gradAccent,
+    WebkitBackgroundClip: "text",
+    backgroundClip: "text",
+    WebkitTextFillColor: "transparent",
+    color: "transparent",
+  },
   subtitle: { margin: "0 0 16px", color: theme.textSec, fontSize: 12 },
   hint: { color: theme.textHint, fontSize: 12 },
-  list: { display: "flex", flexDirection: "column", gap: 8, maxWidth: 560 },
+  list: { display: "flex", flexDirection: "column", gap: 10, maxWidth: 560 },
   runCard: {
     textAlign: "left",
     padding: "12px 14px",
-    background: theme.bgCard,
-    border: `1px solid ${theme.border}`,
+    background: theme.glassBg,
+    backdropFilter: `blur(${theme.blur})`,
+    WebkitBackdropFilter: `blur(${theme.blur})`,
+    border: `1px solid ${theme.glassBorder}`,
+    borderRadius: theme.radius,
     cursor: "pointer",
     display: "flex",
     flexDirection: "column",
     gap: 4,
+    boxShadow: theme.neuRaisedSm,
   },
   runTitle: { color: theme.textPri, fontWeight: 600, fontSize: 13 },
   runMeta: { color: theme.textHint, fontSize: 11 },

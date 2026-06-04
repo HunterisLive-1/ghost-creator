@@ -67,7 +67,74 @@ export function defaultEditorTracks(): EditorTrack[] {
   ];
 }
 
-export function ensureV2EditorJson(data: EditorJson, editClips: ClipAsset[], stockClips: ClipAsset[] = []): EditorJson {
+function isAbsolutePath(p: string): boolean {
+  return /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith("/") || p.includes("\\") || p.includes("/");
+}
+
+/**
+ * Idempotently add the always-present media items so they show on the timeline
+ * and play in the preview: the narration (voiceover) on the audio track, and the
+ * background music mirror on the music track. These are display/preview items —
+ * export still uses voiceover.mp3 + the bg_music field, so nothing is doubled.
+ */
+function injectMediaItems(project: EditorJson, voiceoverPath?: string): EditorJson {
+  const items = [...(project.items ?? [])];
+  const assets = [...(project.assets ?? [])];
+  const tracks = project.tracks ?? defaultEditorTracks();
+  const total = items.reduce((m, i) => Math.max(m, i.end), 0) || 5;
+  const hasItem = (id: string) => items.some((i) => i.id === id);
+  const hasAsset = (id: string) => assets.some((a) => a.id === id);
+  const trackOf = (type: EditorTrackType) => tracks.find((t) => t.type === type)?.id;
+
+  const voiceTrackId = trackOf("audio");
+  if (voiceoverPath && voiceTrackId && !hasItem("vo-main")) {
+    if (!hasAsset("asset-voiceover")) {
+      assets.push({ id: "asset-voiceover", type: "audio", name: "Voiceover", path: voiceoverPath, category: "voiceover", size_mb: 0 });
+    }
+    items.push({ id: "vo-main", trackId: voiceTrackId, kind: "audio", start: 0, end: total, assetId: "asset-voiceover", volume: 1 });
+  }
+
+  const musicTrackId = trackOf("music");
+  const bg = project.bg_music;
+  if (bg && isAbsolutePath(bg) && musicTrackId && !hasItem("music-bg")) {
+    if (!hasAsset("asset-bgmusic")) {
+      assets.push({ id: "asset-bgmusic", type: "audio", name: bg.split(/[\\/]/).pop() || "Music", path: bg, category: "music", size_mb: 0 });
+    }
+    items.push({ id: "music-bg", trackId: musicTrackId, kind: "music", start: 0, end: total, assetId: "asset-bgmusic", volume: project.bg_music_volume ?? 0.25 });
+  }
+
+  // Subtitle items per video segment (display + preview + editable). Export keeps
+  // burning subtitles via ASS, so these are not double-rendered (the v2 renderer
+  // only draws "text" overlays, not "subtitle" items).
+  const subTrackId = trackOf("subtitle");
+  if (subTrackId) {
+    const sub = project.subtitle_style;
+    const videoItems = items.filter((i) => i.kind === "video" && (i.voiceover ?? "").trim());
+    for (const vid of videoItems) {
+      const id = `sub-${vid.id}`;
+      if (hasItem(id)) continue;
+      items.push({
+        id,
+        trackId: subTrackId,
+        kind: "subtitle",
+        start: vid.start,
+        end: vid.end,
+        text: vid.voiceover,
+        transform: { ...DEFAULT_OVERLAY_TRANSFORM, y: 0.85 },
+        style: { font_size: sub?.font_size ?? 28, color: sub?.color ?? "#FFFFFF" },
+      });
+    }
+  }
+
+  return { ...project, items, assets };
+}
+
+export function ensureV2EditorJson(
+  data: EditorJson,
+  editClips: ClipAsset[],
+  stockClips: ClipAsset[] = [],
+  voiceoverPath?: string
+): EditorJson {
   const existingAssets = data.assets ?? [];
   const generatedAssets = [...editClips, ...stockClips].map((c) => clipToAsset(c));
   const assetsById = new Map<string, EditorAsset>();
@@ -75,13 +142,13 @@ export function ensureV2EditorJson(data: EditorJson, editClips: ClipAsset[], sto
   const assets = [...assetsById.values()];
 
   if (data.schema_version && data.schema_version >= 2 && data.tracks?.length && data.items) {
-    return {
+    return injectMediaItems({
       ...data,
       assets,
       tracks: data.tracks,
       items: data.items,
       timeline_settings: { snap: true, zoom: 80, fps: 30, ...(data.timeline_settings ?? {}) },
-    };
+    }, voiceoverPath);
   }
 
   const tracks = defaultEditorTracks();
@@ -110,14 +177,14 @@ export function ensureV2EditorJson(data: EditorJson, editClips: ClipAsset[], sto
     return item;
   });
 
-  return {
+  return injectMediaItems({
     ...data,
     schema_version: 2,
     assets,
     tracks,
     items,
     timeline_settings: { snap: true, zoom: 80, fps: 30, ...(data.timeline_settings ?? {}) },
-  };
+  }, voiceoverPath);
 }
 
 function effectIdForItem(item: EditorTimelineItem): string {
@@ -227,7 +294,10 @@ export function timelineToEditorJson(timeline: TimelineRow[], base: EditorJson):
         duration_hint: Math.round(Math.max(0.5, item.end - item.start) * 10) / 10,
         clip_name: asset?.name || prevSeg.clip_name || defaultClipName(idx),
         transition: item.transition ?? prevSeg.transition,
+        transition_duration: item.transition_duration ?? prevSeg.transition_duration,
         effect: item.effect ?? prevSeg.effect,
+        color: item.color ?? prevSeg.color,
+        speed: item.speed ?? prevSeg.speed,
       };
     });
 

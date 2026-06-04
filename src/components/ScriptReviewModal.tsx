@@ -19,9 +19,9 @@ export function ScriptReviewModal({ data, mode, onApprove, onRegenerate, onCance
   const wordCount = (voiceover || "").trim().split(/\s+/).filter(Boolean).length;
 
   return createPortal(
-    <div style={styles.overlay}>
-      <div style={styles.modal}>
-        <h2 style={{ color: theme.accentPri }}>📝 Script Review — Step 2 of 6</h2>
+    <div className="gc-modal-overlay">
+      <div className="gc-modal" style={styles.modal}>
+        <h2 style={styles.title}>📝 Script Review — Step 2 of 6</h2>
         <p style={{ color: theme.textHint, fontSize: 12, marginBottom: 12 }}>
           Review and edit the script before voice synthesis begins.
         </p>
@@ -29,9 +29,9 @@ export function ScriptReviewModal({ data, mode, onApprove, onRegenerate, onCance
           <div style={{
             marginBottom: 12,
             padding: 10,
-            background: "rgba(191, 0, 255, 0.05)",
-            border: `1px dashed ${theme.border}`,
-            borderRadius: 4,
+            background: "rgba(0, 229, 199, 0.06)",
+            border: `1px dashed ${theme.glassBorder}`,
+            borderRadius: theme.radiusSm,
             fontSize: 11,
             color: theme.textSec,
           }}>
@@ -68,14 +68,14 @@ export function ScriptReviewModal({ data, mode, onApprove, onRegenerate, onCance
         </div>
 
         <div style={styles.btnRow}>
-          <button type="button" style={styles.cancelBtn} onClick={onCancel}>Cancel</button>
-          <button type="button" style={styles.regenBtn} onClick={onRegenerate}>🔄 Regenerate</button>
+          <button type="button" className="gc-btn gc-btn--ghost" onClick={onCancel}>Cancel</button>
+          <button type="button" className="gc-btn gc-btn--warn" onClick={onRegenerate}>🔄 Regenerate</button>
           <button
             type="button"
-            style={styles.approveBtn}
+            className="gc-btn gc-btn--primary"
             onClick={() => onApprove({ title, voiceover, image_prompts: prompts })}
           >
-            ✅ Approve & Continue
+            ✅ Approve &amp; Continue
           </button>
         </div>
       </div>
@@ -85,30 +85,23 @@ export function ScriptReviewModal({ data, mode, onApprove, onRegenerate, onCance
 }
 
 const styles: Record<string, React.CSSProperties> = {
-  overlay: {
-    position: "fixed",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    background: "rgba(0,0,0,0.75)",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    zIndex: 10000,
-  },
   modal: {
-    background: theme.bgMain,
-    border: `1px solid ${theme.border}`,
     padding: 24,
     width: 780,
     maxWidth: "95vw",
     maxHeight: "90vh",
     overflow: "auto",
   },
+  title: {
+    fontSize: 18,
+    fontWeight: 800,
+    marginBottom: 4,
+    backgroundImage: theme.gradAccent,
+    WebkitBackgroundClip: "text",
+    backgroundClip: "text",
+    WebkitTextFillColor: "transparent",
+    color: "transparent",
+  },
   label: { display: "block", color: theme.textSec, fontSize: 11, marginBottom: 4, fontWeight: 600 },
   btnRow: { display: "flex", gap: 8, justifyContent: "flex-end" },
-  cancelBtn: { padding: "10px 16px", background: theme.bgSec, color: theme.textSec, border: `1px solid ${theme.border}` },
-  regenBtn: { padding: "10px 16px", background: "#330044", color: theme.textPri, border: `1px solid #A020F0` },
-  approveBtn: { padding: "10px 16px", background: theme.accentGrn, color: "#000", border: "none", fontWeight: 700 },
 };

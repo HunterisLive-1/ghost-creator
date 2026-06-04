@@ -128,13 +128,21 @@ export function DirectUploadTab({ prefill, onPrefillConsumed }: Props) {
   );
 }
 
+const glass: React.CSSProperties = {
+  background: theme.glassBg,
+  backdropFilter: `blur(${theme.blur})`,
+  WebkitBackdropFilter: `blur(${theme.blur})`,
+  border: `1px solid ${theme.glassBorder}`,
+  borderRadius: theme.radius,
+};
+
 const styles: Record<string, React.CSSProperties> = {
   root: { height: "100%", overflow: "auto", paddingBottom: 16 },
-  header: { color: theme.accentPri, fontWeight: 700, padding: 16, border: `1px solid ${theme.accentPri}`, textAlign: "center", marginBottom: 12 },
-  card: { background: theme.bgCard, border: `1px solid ${theme.border}`, padding: 12, marginBottom: 12 },
-  label: { display: "block", fontSize: 11, color: theme.textSec, marginBottom: 4, fontWeight: 600 },
-  btn: { padding: "8px 16px", background: theme.accentPri, color: "#fff", border: "none" },
-  aiBtn: { padding: "4px 12px", background: "#330044", color: theme.textPri, border: `1px solid #A020F0`, fontSize: 11 },
-  logBox: { background: "#020608", border: `1px solid ${theme.border}`, padding: 10, minHeight: 120, maxHeight: 200, overflow: "auto", marginBottom: 12 },
-  uploadBtn: { padding: "12px 24px", background: theme.accentGrn, color: "#000", border: "none", fontWeight: 700 },
+  header: { ...glass, color: theme.accentSec, fontWeight: 800, letterSpacing: 0.5, padding: 16, textAlign: "center", marginBottom: 12, boxShadow: "0 8px 24px rgba(0,0,0,0.30)" },
+  card: { ...glass, padding: 14, marginBottom: 12, boxShadow: "0 8px 24px rgba(0,0,0,0.30)" },
+  label: { display: "block", fontSize: 11, color: theme.textSec, marginBottom: 4, fontWeight: 600, letterSpacing: 0.4 },
+  btn: { padding: "9px 18px", background: theme.gradAccent, color: "#04181A", border: "1px solid rgba(0,229,199,0.45)", fontWeight: 800, borderRadius: theme.radiusSm, boxShadow: theme.neuRaisedSm, cursor: "pointer" },
+  aiBtn: { padding: "5px 12px", background: "rgba(0,229,199,0.12)", color: theme.accentSec, border: `1px solid ${theme.glassBorder}`, fontSize: 11, borderRadius: theme.radiusSm, cursor: "pointer" },
+  logBox: { background: "rgba(2,8,10,0.6)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)", border: `1px solid ${theme.glassBorder}`, padding: 10, minHeight: 120, maxHeight: 200, overflow: "auto", marginBottom: 12, borderRadius: theme.radiusSm, boxShadow: theme.neuInset },
+  uploadBtn: { padding: "12px 24px", background: theme.gradAccent, color: "#04181A", border: "1px solid rgba(0,229,199,0.45)", fontWeight: 800, borderRadius: theme.radiusSm, boxShadow: theme.neuRaisedSm, cursor: "pointer", letterSpacing: 0.5 },
 };

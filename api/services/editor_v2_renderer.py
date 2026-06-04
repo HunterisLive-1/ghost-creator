@@ -11,11 +11,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from config import get_ffmpeg_executable
+from config import get_ffmpeg_executable, get_logger, get_writable_path
 from core.config_manager import config
 from modules.documentary_assembler import assemble_documentary, wants_burned_subtitles
 
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+log_v2 = get_logger("editor_v2_renderer")
 
 
 def _ffmpeg(*args: str, timeout: int = 7200, cwd: Path | None = None) -> None:
@@ -96,18 +97,37 @@ def _legacy_segments_from_v2(project: dict) -> tuple[list[dict], list[Path | Non
             "duration_hint": dur,
             "clip_name": asset.get("name") if asset else "",
             "transition": item.get("transition"),
+            "transition_duration": item.get("transition_duration"),
             "effect": item.get("effect"),
+            "color": item.get("color"),
+            "speed": item.get("speed"),
         })
         clips.append(Path(str(asset.get("path"))) if asset else None)
     return segments, clips
 
 
+def _esc_drawtext(s: str) -> str:
+    """Escape text for the FFmpeg drawtext filter (order matters: backslash first)."""
+    s = s.replace("\\", "\\\\")
+    s = s.replace("%", "\\%").replace(":", "\\:").replace("'", "\\'")
+    s = s.replace("[", "\\[").replace("]", "\\]")
+    s = s.replace("\r", " ").replace("\n", " ")
+    return s
+
+
+def _clamp01(v: object, default: float = 0.5) -> float:
+    try:
+        return max(0.0, min(1.0, float(v)))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+
+
 def _drawtext_filter(item: dict, width: int = 1080, height: int = 1920) -> str:
-    text = str(item.get("text") or "").replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    text = _esc_drawtext(str(item.get("text") or ""))
     transform = item.get("transform") or {}
     style = item.get("style") or {}
-    x = int(float(transform.get("x", 0.5)) * width)
-    y = int(float(transform.get("y", 0.5)) * height)
+    x = int(_clamp01(transform.get("x", 0.5)) * width)
+    y = int(_clamp01(transform.get("y", 0.5)) * height)
     alpha = max(0.0, min(1.0, float(transform.get("opacity", 1))))
     size = int(style.get("font_size") or style.get("fontSize") or 48)
     color = str(style.get("color") or "white").replace("#", "0x")
@@ -121,9 +141,11 @@ def _drawtext_filter(item: dict, width: int = 1080, height: int = 1920) -> str:
 
 
 def _apply_text_overlays(video_path: Path, project: dict, tmp: Path, log: Callable[[str], None]) -> Path:
+    # Only free "text" overlays are drawn here. "subtitle" items are display/preview
+    # only — export burns them via ASS (assemble_documentary) to avoid double text.
     text_items = [
         item for item in project.get("items") or []
-        if item.get("kind") in {"text", "subtitle"} and str(item.get("text") or "").strip()
+        if item.get("kind") == "text" and str(item.get("text") or "").strip()
     ]
     if not text_items:
         return video_path
@@ -146,38 +168,84 @@ def _apply_image_overlays(video_path: Path, project: dict, run_dir: Path, tmp: P
         item for item in project.get("items") or []
         if item.get("kind") in {"image", "logo"} and item.get("assetId") in assets
     ]
-    current = video_path
-    for idx, item in enumerate(image_items):
+    # Collect resolvable overlays first.
+    resolved: list[tuple[Path, dict]] = []
+    for item in image_items:
         asset = assets[str(item.get("assetId"))]
         image_path = _asset_path(asset, run_dir)
-        if not image_path.is_file():
-            continue
-        log(f"Applying image overlay {idx + 1}/{len(image_items)}...")
+        if image_path.is_file():
+            resolved.append((image_path, item))
+    if not resolved:
+        return video_path
+
+    log(f"Applying {len(resolved)} image overlay(s) in a single pass...")
+
+    # Single-pass filter_complex: avoids N cascading re-encodes (quality + speed).
+    inputs: list[str] = ["-i", str(video_path)]
+    chains: list[str] = []
+    prev = "0:v"
+    for idx, (image_path, item) in enumerate(resolved):
+        inputs += ["-i", str(image_path)]
+        in_idx = idx + 1  # video is input 0
         transform = item.get("transform") or {}
-        scale = max(0.05, min(3.0, float(transform.get("scale", 1))))
-        opacity = max(0.0, min(1.0, float(transform.get("opacity", 1))))
-        x = f"(main_w-overlay_w)*{float(transform.get('x', 0.5)):.5f}"
-        y = f"(main_h-overlay_h)*{float(transform.get('y', 0.5)):.5f}"
+        scale = max(0.05, min(3.0, float(transform.get("scale", 1) or 1)))
+        opacity = _clamp01(transform.get("opacity", 1), 1.0)
+        x = f"(main_w-overlay_w)*{_clamp01(transform.get('x', 0.5)):.5f}"
+        y = f"(main_h-overlay_h)*{_clamp01(transform.get('y', 0.5)):.5f}"
         start = float(item.get("start") or 0)
         end = float(item.get("end") or start + 1)
-        out = tmp / f"image_overlay_{idx:02d}.mp4"
-        overlay_chain = (
-            f"[1:v]scale=iw*{scale:.5f}:ih*{scale:.5f},format=rgba,"
-            f"colorchannelmixer=aa={opacity:.5f}[ov];"
-            f"[0:v][ov]overlay={x}:{y}:enable='between(t,{start:.3f},{end:.3f})'[v]"
+        out_label = "vout" if idx == len(resolved) - 1 else f"v{idx}"
+        chains.append(
+            f"[{in_idx}:v]scale=iw*{scale:.5f}:ih*{scale:.5f},format=rgba,"
+            f"colorchannelmixer=aa={opacity:.5f}[ov{idx}];"
+            f"[{prev}][ov{idx}]overlay={x}:{y}:enable='between(t,{start:.3f},{end:.3f})'[{out_label}]"
         )
-        _ffmpeg(
-            "-i", str(current),
-            "-i", str(image_path),
-            "-filter_complex", overlay_chain,
-            "-map", "[v]",
-            "-map", "0:a?",
-            "-c:a", "copy",
-            "-c:v", "libx264", "-crf", "22", "-preset", "fast",
-            str(out),
-        )
-        current = out
-    return current
+        prev = out_label
+
+    out = tmp / "image_overlays.mp4"
+    _ffmpeg(
+        *inputs,
+        "-filter_complex", ";".join(chains),
+        "-map", "[vout]",
+        "-map", "0:a?",
+        "-c:a", "copy",
+        "-c:v", "libx264", "-crf", "22", "-preset", "fast",
+        str(out),
+    )
+    return out
+
+
+def _apply_clip_speeds(
+    clips: list, segments: list[dict], tmp: Path, log: Callable[[str], None]
+) -> list:
+    """Pre-retime video clips whose segment declares a non-1.0 speed (slow-mo / fast).
+    Returns a new clips list with retimed paths swapped in (others untouched)."""
+    out = list(clips)
+    for i, seg in enumerate(segments):
+        try:
+            speed = float(seg.get("speed") or 1.0)
+        except (TypeError, ValueError):
+            speed = 1.0
+        if abs(speed - 1.0) < 1e-3 or i >= len(out) or not out[i]:
+            continue
+        speed = max(0.25, min(4.0, speed))
+        src = Path(str(out[i]))
+        if not src.is_file():
+            continue
+        dst = tmp / f"speed_{i:02d}.mp4"
+        log(f"Retiming clip {i + 1} to {speed:.2f}x ...")
+        try:
+            _ffmpeg(
+                "-i", str(src),
+                "-filter:v", f"setpts=PTS/{speed:.5f}",
+                "-an",
+                "-c:v", "libx264", "-crf", "20", "-preset", "fast",
+                str(dst),
+            )
+            out[i] = dst
+        except Exception as exc:
+            log(f"⚠️ Speed retime failed for clip {i + 1}, using original: {exc}")
+    return out
 
 
 def render_editor_v2(run_dir: Path, project: dict, log: Callable[[str], None]) -> Path:
@@ -202,12 +270,15 @@ def render_editor_v2(run_dir: Path, project: dict, log: Callable[[str], None]) -
     if bg_music_val:
         p = Path(str(bg_music_val))
         if not p.is_file():
-            p = Path("assets/stock/music") / str(bg_music_val)
+            p = get_writable_path("assets/stock/music") / str(bg_music_val)
         if p.is_file():
             bg_music_path = p
+        else:
+            log(f"⚠️ Background music not found, skipping: {bg_music_val}")
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="ghost_editor_v2_"))
     try:
+        clips = _apply_clip_speeds(clips, segments, tmp_dir, log)
         base = assemble_documentary(
             clips=clips,
             audio_path=audio_path,
@@ -237,6 +308,6 @@ def render_editor_v2(run_dir: Path, project: dict, log: Callable[[str], None]) -
             h = json.loads(he.read_text(encoding="utf-8"))
             h["video_path"] = str(final)
             he.write_text(json.dumps(h, ensure_ascii=False, indent=2), encoding="utf-8")
-        except Exception:
-            pass
+        except Exception as exc:
+            log_v2.warning("Failed to update history_entry.json after re-render: %s", exc)
     return final

@@ -536,8 +536,8 @@ export function DocumentaryTab({ setSystemState, onPipelineDone, onPipelineState
             </div>
             <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
               <input value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder="Describe your documentary idea…" style={{ flex: 1, background: purpleTheme.bgSec, border: `1px solid ${purpleTheme.border}`, color: purpleTheme.textPri, padding: 8 }} onKeyDown={(e) => e.key === "Enter" && sendChat()} />
-              <button type="button" style={styles.smallBtn} onClick={sendChat}>SEND</button>
-              <button type="button" style={styles.smallBtn} onClick={() => lastPlan && startPipeline()}>⚡ CREATE NOW</button>
+              <button type="button" className="gc-btn gc-btn--ghost gc-btn--sm" onClick={sendChat}>SEND</button>
+              <button type="button" className="gc-btn gc-btn--ghost gc-btn--sm" onClick={() => lastPlan && startPipeline()}>⚡ CREATE NOW</button>
             </div>
           </div>
         )}
@@ -631,9 +631,9 @@ export function DocumentaryTab({ setSystemState, onPipelineDone, onPipelineState
           <div style={{
             marginTop: 12,
             padding: 12,
-            background: "rgba(191, 0, 255, 0.05)",
+            background: "rgba(0, 229, 199, 0.06)",
             border: `1px dashed ${purpleTheme.border}`,
-            borderRadius: 4,
+            borderRadius: theme.radiusSm,
             fontSize: 11,
             lineHeight: 1.5,
             color: purpleTheme.textSec
@@ -705,8 +705,8 @@ export function DocumentaryTab({ setSystemState, onPipelineDone, onPipelineState
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-        <button type="button" style={styles.runBtn} onClick={startPipeline} disabled={running}>🎬 ROLL FILM</button>
-        <button type="button" style={styles.stopBtn} onClick={stopPipeline} disabled={!running}>✂ CUT</button>
+        <button type="button" className="gc-btn gc-btn--primary" onClick={startPipeline} disabled={running}>🎬 ROLL FILM</button>
+        <button type="button" className="gc-btn gc-btn--danger" onClick={stopPipeline} disabled={!running}>✂ CUT</button>
         
         {errorMsg && (
           <span style={{ color: "#FF4444", fontSize: 11, fontWeight: 700, fontFamily: "monospace", marginLeft: 8 }}>
@@ -717,7 +717,8 @@ export function DocumentaryTab({ setSystemState, onPipelineDone, onPipelineState
         {(retryVisible || errorMsg) && (
           <button 
             type="button" 
-            style={{ ...styles.retryBtn, marginLeft: "auto" }} 
+            className="gc-btn gc-btn--warn"
+            style={{ marginLeft: "auto" }}
             onClick={async () => {
               try {
                 await api.pipelineRetry();
@@ -746,7 +747,7 @@ export function DocumentaryTab({ setSystemState, onPipelineDone, onPipelineState
       {errorMsg && (
         <div style={styles.errorPanel}>
           <strong style={{ color: "#FF4444" }}>AI Error Analyst</strong>
-          <button type="button" style={styles.smallBtn} onClick={explainError} disabled={analysing}>
+          <button type="button" className="gc-btn gc-btn--ghost gc-btn--sm" onClick={explainError} disabled={analysing}>
             {analysing ? "Analysing…" : "EXPLAIN & FIX"}
           </button>
           {analysis && <pre style={styles.analysis}>{analysis}</pre>}
@@ -756,7 +757,7 @@ export function DocumentaryTab({ setSystemState, onPipelineDone, onPipelineState
       {outputPath && (
         <div style={{ marginTop: 8, display: "flex", gap: 8, alignItems: "center" }}>
           <span style={{ fontSize: 12, color: theme.accentGrn }}>✅ {outputPath}</span>
-          <button type="button" style={styles.smallBtn} onClick={() => window.electronAPI?.showItemInFolder(outputPath)}>
+          <button type="button" className="gc-btn gc-btn--ghost gc-btn--sm" onClick={() => window.electronAPI?.showItemInFolder(outputPath)}>
             OPEN OUTPUT FOLDER
           </button>
         </div>
@@ -774,7 +775,7 @@ export function DocumentaryTab({ setSystemState, onPipelineDone, onPipelineState
             {onOpenEditor && (
               <button
                 type="button"
-                style={styles.smallBtn}
+                className="gc-btn gc-btn--ghost gc-btn--sm"
                 onClick={() => onOpenEditor(editorReview.run_dir)}
               >
                 OPEN EDITOR
@@ -782,7 +783,7 @@ export function DocumentaryTab({ setSystemState, onPipelineDone, onPipelineState
             )}
             <button
               type="button"
-              style={styles.runBtn}
+              className="gc-btn gc-btn--primary"
               onClick={async () => {
                 await api.pipelineEditorContinue();
                 setEditorReview(null);
@@ -795,7 +796,7 @@ export function DocumentaryTab({ setSystemState, onPipelineDone, onPipelineState
             </button>
             <button
               type="button"
-              style={styles.stopBtn}
+              className="gc-btn gc-btn--danger"
               onClick={async () => {
                 await api.pipelineEditorCancel();
                 setEditorReview(null);
@@ -841,38 +842,48 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
+// Maps onto the central Cyber Teal theme — keys preserved so all references below
+// adopt the new glass/teal palette without per-element edits.
 const purpleTheme = {
-  accentPri: "#BF00FF",
-  accentSec: "#D400FF",
-  border: "rgba(191, 0, 255, 0.25)",
-  borderActive: "#BF00FF",
-  bgCard: "#0E071A",
-  bgSec: "#170E28",
-  textPri: "#F5F0FF",
-  textSec: "#BCA2E8",
-  textHint: "#6E5A8E",
+  accentPri: theme.accentPri,
+  accentSec: theme.accentSec,
+  border: theme.glassBorder,
+  borderActive: theme.accentSec,
+  bgCard: theme.bgCard,
+  bgSec: theme.bgSec,
+  textPri: theme.textPri,
+  textSec: theme.textSec,
+  textHint: theme.textHint,
+};
+
+const glass: React.CSSProperties = {
+  background: theme.glassBg,
+  backdropFilter: `blur(${theme.blur})`,
+  WebkitBackdropFilter: `blur(${theme.blur})`,
+  border: `1px solid ${theme.glassBorder}`,
+  borderRadius: theme.radius,
 };
 
 const styles: Record<string, React.CSSProperties> = {
-  root: { height: "100%", overflow: "auto", paddingBottom: 16, color: purpleTheme.textPri },
-  header: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", background: purpleTheme.bgCard, border: `1px solid ${purpleTheme.accentPri}`, borderRadius: 4, marginBottom: 12 },
-  headerTitle: { color: purpleTheme.textPri, fontWeight: 700, fontSize: 14, fontFamily: "monospace" },
-  headerSubtitle: { color: purpleTheme.textSec, fontSize: 11, marginLeft: 12 },
-  badge: { border: `1px solid ${purpleTheme.accentPri}`, background: "rgba(191,0,255,0.15)", padding: "4px 10px", fontSize: 10, color: purpleTheme.textPri, cursor: "pointer", fontWeight: 700, borderRadius: 2, fontFamily: "monospace" },
-  footageBadge: { border: `1px solid ${purpleTheme.border}`, padding: "4px 10px", fontSize: 10, color: purpleTheme.textSec, borderRadius: 2, fontFamily: "monospace" },
+  root: { height: "100%", overflow: "auto", paddingBottom: 16, color: theme.textPri },
+  header: { ...glass, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", marginBottom: 12, boxShadow: "0 8px 24px rgba(0,0,0,0.35)" },
+  headerTitle: { color: theme.textPri, fontWeight: 700, fontSize: 14, letterSpacing: 0.5 },
+  headerSubtitle: { color: theme.textSec, fontSize: 11, marginLeft: 12 },
+  badge: { border: `1px solid ${theme.glassBorder}`, background: "rgba(0,229,199,0.12)", padding: "4px 10px", fontSize: 10, color: theme.accentSec, cursor: "pointer", fontWeight: 700, borderRadius: 999, fontFamily: "monospace" },
+  footageBadge: { border: `1px solid ${theme.glassBorder}`, padding: "4px 10px", fontSize: 10, color: theme.textSec, borderRadius: 999, fontFamily: "monospace" },
   row: { display: "flex", gap: 12, marginBottom: 12 },
-  modeCard: { flex: 1, padding: 16, background: purpleTheme.bgCard, border: `1px solid ${purpleTheme.border}`, color: purpleTheme.textSec, textAlign: "left", borderRadius: 4, transition: "all 0.3s ease", cursor: "pointer" },
-  modeActive: { borderColor: purpleTheme.accentPri, boxShadow: `0 0 12px rgba(191, 0, 255, 0.4)`, background: purpleTheme.bgSec, color: purpleTheme.textPri },
-  card: { background: purpleTheme.bgCard, border: `1px solid ${purpleTheme.border}`, padding: 12, marginBottom: 12, borderRadius: 4 },
-  foldBtn: { background: "transparent", border: "none", color: purpleTheme.textPri, fontWeight: 600, width: "100%", textAlign: "left", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center" },
-  chatLog: { maxHeight: 120, overflow: "auto", background: "#050209", padding: 8, fontSize: 12, border: `1px solid ${purpleTheme.border}` },
-  label: { fontSize: 11, color: purpleTheme.textSec, fontWeight: 600, fontFamily: "monospace", display: "block", marginBottom: 6 },
-  langBtn: { padding: "6px 12px", fontSize: 11, background: purpleTheme.bgSec, border: `1px solid ${purpleTheme.border}`, color: purpleTheme.textSec, borderRadius: 2, cursor: "pointer" },
-  langActive: { borderColor: purpleTheme.accentPri, background: "rgba(191,0,255,0.15)", color: purpleTheme.textPri },
-  smallBtn: { padding: "6px 12px", background: purpleTheme.bgSec, border: `1px solid ${purpleTheme.border}`, color: purpleTheme.textPri, fontSize: 11, borderRadius: 2, cursor: "pointer" },
-  runBtn: { padding: "10px 24px", background: "rgba(191,0,255,0.1)", color: purpleTheme.textPri, border: `1px solid ${purpleTheme.accentPri}`, fontWeight: 700, borderRadius: 2, cursor: "pointer", letterSpacing: 0.5 },
-  stopBtn: { padding: "10px 24px", background: "rgba(255,68,68,0.1)", color: "#FF4444", border: `1px solid #FF4444`, fontWeight: 700, borderRadius: 2, cursor: "pointer", letterSpacing: 0.5 },
-  retryBtn: { padding: "10px 24px", background: "rgba(255,184,0,0.15)", color: "#FFB800", border: `1px solid #FFB800`, fontWeight: 700, borderRadius: 2, cursor: "pointer", letterSpacing: 0.5 },
+  modeCard: { ...glass, flex: 1, padding: 16, color: theme.textSec, textAlign: "left", transition: "all 0.25s ease", cursor: "pointer", boxShadow: theme.neuRaisedSm },
+  modeActive: { borderColor: "rgba(0,229,199,0.45)", boxShadow: theme.glowAccent, background: theme.glassBgStrong, color: theme.textPri },
+  card: { ...glass, padding: 14, marginBottom: 12, boxShadow: "0 8px 24px rgba(0,0,0,0.30)" },
+  foldBtn: { background: "transparent", border: "none", color: theme.textPri, fontWeight: 600, width: "100%", textAlign: "left", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center" },
+  chatLog: { maxHeight: 120, overflow: "auto", background: "rgba(2,8,10,0.6)", padding: 8, fontSize: 12, border: `1px solid ${theme.glassBorder}`, borderRadius: theme.radiusSm },
+  label: { fontSize: 11, color: theme.textSec, fontWeight: 600, letterSpacing: 0.5, textTransform: "uppercase", display: "block", marginBottom: 6 },
+  langBtn: { padding: "6px 12px", fontSize: 11, background: theme.bgCard, border: `1px solid ${theme.glassBorder}`, color: theme.textSec, borderRadius: theme.radiusSm, cursor: "pointer", boxShadow: theme.neuRaisedSm, transition: "all 0.18s ease" },
+  langActive: { borderColor: "rgba(0,229,199,0.45)", background: "rgba(0,229,199,0.14)", color: theme.textPri, boxShadow: theme.glowAccent },
+  smallBtn: { padding: "6px 12px", background: theme.bgCard, border: `1px solid ${theme.glassBorder}`, color: theme.textPri, fontSize: 11, borderRadius: theme.radiusSm, cursor: "pointer", boxShadow: theme.neuRaisedSm },
+  runBtn: { padding: "11px 26px", background: theme.gradAccent, color: "#04181A", border: "1px solid rgba(0,229,199,0.45)", fontWeight: 800, borderRadius: theme.radiusSm, cursor: "pointer", letterSpacing: 0.5, boxShadow: theme.neuRaisedSm },
+  stopBtn: { padding: "11px 26px", background: "rgba(255,92,108,0.12)", color: theme.accentRed, border: `1px solid rgba(255,92,108,0.45)`, fontWeight: 700, borderRadius: theme.radiusSm, cursor: "pointer", letterSpacing: 0.5, boxShadow: theme.neuRaisedSm },
+  retryBtn: { padding: "11px 26px", background: "rgba(245,181,68,0.14)", color: theme.accentWarn, border: `1px solid rgba(245,181,68,0.45)`, fontWeight: 700, borderRadius: theme.radiusSm, cursor: "pointer", letterSpacing: 0.5, boxShadow: theme.neuRaisedSm },
   editorPauseBanner: {
     display: "flex",
     alignItems: "center",
@@ -881,11 +892,11 @@ const styles: Record<string, React.CSSProperties> = {
     flexWrap: "wrap",
     padding: 12,
     marginBottom: 12,
-    background: "rgba(0,230,118,0.08)",
-    border: "1px solid rgba(0,230,118,0.4)",
-    borderRadius: 4,
+    background: "rgba(34,211,155,0.08)",
+    border: "1px solid rgba(34,211,155,0.4)",
+    borderRadius: theme.radiusSm,
   },
-  terminal: { background: "#040207", border: `1px solid ${purpleTheme.border}`, padding: 10, height: 160, overflow: "auto", marginTop: 8, borderRadius: 4 },
-  errorPanel: { background: purpleTheme.bgCard, border: `1px solid #FF4444`, padding: 12, marginTop: 8, borderRadius: 4 },
-  analysis: { whiteSpace: "pre-wrap", fontSize: 11, color: purpleTheme.textPri, marginTop: 8, fontFamily: "monospace" },
+  terminal: { background: "rgba(2,8,10,0.6)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)", border: `1px solid ${theme.glassBorder}`, padding: 12, height: 160, overflow: "auto", marginTop: 8, borderRadius: theme.radiusSm, boxShadow: theme.neuInset },
+  errorPanel: { ...glass, border: `1px solid rgba(255,92,108,0.5)`, padding: 12, marginTop: 8 },
+  analysis: { whiteSpace: "pre-wrap", fontSize: 11, color: theme.textPri, marginTop: 8, fontFamily: "monospace" },
 };

@@ -472,9 +472,9 @@ const ProfileAvatar = ({ logoPath, name, isActive, theme }: ProfileAvatarProps) 
         height: 44,
         borderRadius: "50%",
         background: isActive
-          ? "linear-gradient(135deg, #BF00FF, #D400FF)"
-          : "linear-gradient(135deg, #251442, #120921)",
-        border: `2px solid ${isActive ? theme.accentPri : theme.border}`,
+          ? theme.gradAccent
+          : "linear-gradient(135deg, #163038, #0A1418)",
+        border: `2px solid ${isActive ? theme.accentSec : theme.border}`,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -1021,7 +1021,7 @@ export function SettingsTab({ onBackendChange }: Props) {
     <div style={styles.scroll}>
       <Section title="YOUTUBE CHANNELS OVERVIEW (LAST 28 DAYS)">
         {profiles.length > 0 && (
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, background: "rgba(191, 0, 255, 0.04)", border: `1px solid ${theme.border}`, padding: "8px 12px", borderRadius: 4 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, background: "rgba(0, 229, 199,0.04)", border: `1px solid ${theme.border}`, padding: "8px 12px", borderRadius: 4 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <input
                 type="checkbox"
@@ -1194,7 +1194,7 @@ export function SettingsTab({ onBackendChange }: Props) {
                     )}
                   </div>
 
-                  <div style={{ borderBottom: `1px solid rgba(191, 0, 255, 0.1)`, marginBottom: 12 }} />
+                  <div style={{ borderBottom: `1px solid rgba(0, 229, 199,0.1)`, marginBottom: 12 }} />
 
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
                     <div
@@ -1231,8 +1231,8 @@ export function SettingsTab({ onBackendChange }: Props) {
                         cursor: isActive ? "pointer" : "default",
                         padding: "6px 4px",
                         borderRadius: 4,
-                        background: isActive && selectedMetric === "subs" ? "rgba(191, 0, 255, 0.08)" : "transparent",
-                        border: isActive && selectedMetric === "subs" ? `1px solid rgba(191, 0, 255, 0.2)` : "1px solid transparent",
+                        background: isActive && selectedMetric === "subs" ? "rgba(0, 229, 199,0.08)" : "transparent",
+                        border: isActive && selectedMetric === "subs" ? `1px solid rgba(0, 229, 199,0.2)` : "1px solid transparent",
                         transition: "all 0.2s"
                       }}
                       onClick={() => isActive && setSelectedMetric("subs")}
@@ -1328,7 +1328,7 @@ export function SettingsTab({ onBackendChange }: Props) {
                           flex: 1,
                           fontSize: 10,
                           color: ytConnected[i] ? theme.accentGrn : theme.accentPri,
-                          background: ytConnected[i] ? "rgba(0, 204, 102, 0.08)" : "rgba(191, 0, 255, 0.08)",
+                          background: ytConnected[i] ? "rgba(0, 204, 102, 0.08)" : "rgba(0, 229, 199,0.08)",
                           border: `1px solid ${ytConnected[i] ? theme.accentGrn : theme.accentPri}`,
                           padding: "5px 8px",
                           borderRadius: 2,
@@ -1641,9 +1641,9 @@ export function SettingsTab({ onBackendChange }: Props) {
                   style={styles.foldLink}
                   onClick={() => setShowVoiceReferences(!showVoiceReferences)}
                 >
-                  {showVoiceReferences ? "▼" : "▶"} Voice clone references (3 slots)
+                  {showVoiceReferences ? "▼" : "▶"} Voice clone reference
                 </button>
-                {showVoiceReferences && ([1, 2, 3] as const).map((idx) => {
+                {showVoiceReferences && ([1] as const).map((idx) => {
                   const isActive = Number(g("tts.active_voice_index", 1)) === idx;
                   return (
                     <div key={idx} style={styles.voiceCard}>
@@ -1710,6 +1710,78 @@ export function SettingsTab({ onBackendChange }: Props) {
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            {g("tts.omnivoice_mode", "clone") === "design" && (
+              <div style={{ marginTop: 16 }}>
+                <div style={styles.voiceCard}>
+                  <div style={styles.voiceCardHeader}>
+                    <span style={styles.voiceCardTitle}>🎚 VOICE DESIGN</span>
+                  </div>
+                  <Row label="Voice gender">
+                    <select value={String(g("tts.omnivoice_voice_gender", ""))} onChange={(e) => set("tts.omnivoice_voice_gender", e.target.value)}>
+                      <option value="">Auto</option>
+                      <option value="male">Male</option>
+                      <option value="female">Female</option>
+                    </select>
+                  </Row>
+                  <Row label="Speaking style">
+                    <input
+                      list="omni-style-list"
+                      value={String(g("tts.omnivoice_speaking_style", "default"))}
+                      onChange={(e) => set("tts.omnivoice_speaking_style", e.target.value)}
+                      style={{ flex: 1 }}
+                      placeholder="default"
+                    />
+                    <datalist id="omni-style-list">
+                      <option value="default" />
+                      <option value="narration" />
+                      <option value="conversational" />
+                      <option value="energetic" />
+                      <option value="calm" />
+                      <option value="dramatic" />
+                      <option value="friendly" />
+                      <option value="serious" />
+                    </datalist>
+                  </Row>
+                  <Row label="Quality preset">
+                    <select value={String(g("tts.omnivoice_quality_preset", "balanced"))} onChange={(e) => set("tts.omnivoice_quality_preset", e.target.value)}>
+                      <option value="fast">Fast</option>
+                      <option value="balanced">Balanced</option>
+                      <option value="high">High</option>
+                    </select>
+                  </Row>
+                  <Row label="Voice preset">
+                    <input
+                      list="omni-voicepreset-list"
+                      value={String(g("tts.omnivoice_design_voice", "custom"))}
+                      onChange={(e) => set("tts.omnivoice_design_voice", e.target.value)}
+                      style={{ flex: 1 }}
+                      placeholder="custom"
+                    />
+                    <datalist id="omni-voicepreset-list">
+                      <option value="custom" />
+                      <option value="male_narrator" />
+                      <option value="female_narrator" />
+                      <option value="deep_male" />
+                      <option value="warm_female" />
+                      <option value="energetic_youth" />
+                    </datalist>
+                  </Row>
+                  <Row label="Extra instruction">
+                    <input
+                      value={String(g("tts.omnivoice_extra_instruct", ""))}
+                      onChange={(e) => set("tts.omnivoice_extra_instruct", e.target.value)}
+                      style={{ flex: 1 }}
+                      placeholder="optional, e.g. speak slowly with warmth"
+                    />
+                  </Row>
+                  <p style={styles.hint}>
+                    Gender / style / preset values are sent straight to your OmniVoice server.
+                    Pick a suggestion or type any value your build supports.
+                  </p>
+                </div>
               </div>
             )}
           </div>
@@ -2209,22 +2281,31 @@ function PositionPreview({ position }: { position: string }) {
   );
 }
 
+const glass: React.CSSProperties = {
+  background: theme.glassBg,
+  backdropFilter: `blur(${theme.blur})`,
+  WebkitBackdropFilter: `blur(${theme.blur})`,
+  border: `1px solid ${theme.glassBorder}`,
+  borderRadius: theme.radius,
+};
+
 const styles: Record<string, React.CSSProperties> = {
   scroll: { height: "100%", overflow: "auto", paddingBottom: 24 },
-  section: { background: theme.bgCard, border: `1px solid ${theme.border}`, padding: 16, marginBottom: 12 },
-  sectionTitle: { color: theme.accentPri, fontWeight: 700, fontSize: 12, marginBottom: 12, fontFamily: "monospace" },
+  section: { ...glass, padding: 16, marginBottom: 12, boxShadow: "0 8px 24px rgba(0,0,0,0.30)" },
+  sectionTitle: { color: theme.accentSec, fontWeight: 700, fontSize: 12, marginBottom: 12, letterSpacing: 0.5, textTransform: "uppercase" },
   hint: { color: theme.textHint, fontSize: 11, lineHeight: 1.5 },
   label: { display: "block", color: theme.textSec, fontSize: 11, marginBottom: 4 },
   checkRow: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: theme.textPri },
-  segBtn: { padding: "6px 12px", background: theme.bgSec, border: `1px solid ${theme.border}`, color: theme.textSec, fontSize: 11 },
-  segActive: { borderColor: theme.accentPri, color: theme.accentPri },
+  segBtn: { padding: "6px 12px", background: theme.bgCard, border: `1px solid ${theme.glassBorder}`, color: theme.textSec, fontSize: 11, borderRadius: theme.radiusSm, boxShadow: theme.neuRaisedSm, cursor: "pointer", transition: "all 0.18s ease" },
+  segActive: { borderColor: "rgba(0,229,199,0.45)", color: theme.accentSec, background: "rgba(0,229,199,0.12)", boxShadow: theme.glowAccent },
   subPanel: {
-    background: theme.bgMain,
-    border: `1px solid ${theme.border}`,
-    borderRadius: 4,
+    background: "rgba(2,8,10,0.45)",
+    border: `1px solid ${theme.glassBorder}`,
+    borderRadius: theme.radiusSm,
     padding: 12,
     marginTop: 8,
     marginBottom: 8,
+    boxShadow: theme.neuInset,
   },
   grid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 16 },
   foldLink: {
@@ -2240,16 +2321,18 @@ const styles: Record<string, React.CSSProperties> = {
   },
   actionBtn: {
     padding: "6px 12px",
-    background: theme.bgSec,
-    border: `1px solid ${theme.border}`,
-    color: theme.accentPri,
+    background: theme.bgCard,
+    border: `1px solid ${theme.glassBorder}`,
+    color: theme.accentSec,
     fontSize: 11,
     marginRight: 8,
     marginTop: 4,
-    borderRadius: 4,
+    borderRadius: theme.radiusSm,
+    boxShadow: theme.neuRaisedSm,
+    cursor: "pointer",
   },
-  saveBtn: { width: "100%", padding: 14, background: theme.accentPri, color: theme.textPri, border: "none", fontWeight: 700, marginBottom: 12, borderRadius: 4 },
-  envBar: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: 12, background: theme.bgSec, border: `1px solid ${theme.border}` },
+  saveBtn: { width: "100%", padding: 14, background: theme.gradAccent, color: "#04181A", border: "1px solid rgba(0,229,199,0.45)", fontWeight: 800, marginBottom: 12, borderRadius: theme.radiusSm, boxShadow: theme.neuRaisedSm, cursor: "pointer", letterSpacing: 0.5 },
+  envBar: { ...glass, display: "flex", justifyContent: "space-between", alignItems: "center", padding: 12 },
   runBehaviorGrid: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
@@ -2257,8 +2340,7 @@ const styles: Record<string, React.CSSProperties> = {
     marginTop: 8,
   },
   runBehaviorCard: {
-    background: theme.bgSec,
-    border: `1px solid ${theme.border}`,
+    ...glass,
     padding: 12,
     display: "flex",
     flexDirection: "column",
@@ -2280,9 +2362,8 @@ const styles: Record<string, React.CSSProperties> = {
     marginTop: 2,
   },
   voiceCard: {
-    background: theme.bgMain,
-    border: `1px solid ${theme.border}`,
-    borderRadius: 4,
+    ...glass,
+    borderRadius: theme.radiusSm,
     padding: 12,
     marginBottom: 12,
     marginTop: 8,
@@ -2344,19 +2425,18 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "start",
   },
   channelCard: {
-    background: theme.bgSec,
-    border: `1px solid ${theme.border}`,
-    borderRadius: 6,
+    ...glass,
     padding: 16,
     transition: "all 0.3s ease",
     display: "flex",
     flexDirection: "column",
     position: "relative",
+    boxShadow: "0 8px 24px rgba(0,0,0,0.30)",
   },
   channelCardActive: {
-    borderColor: theme.accentPri,
-    boxShadow: `0 0 12px rgba(191, 0, 255, 0.3)`,
-    background: "rgba(191, 0, 255, 0.03)",
+    borderColor: "rgba(0,229,199,0.45)",
+    boxShadow: theme.glowAccent,
+    background: theme.glassBgStrong,
   },
   activeBadge: {
     fontSize: 9,
@@ -2373,11 +2453,12 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 700,
     color: theme.textPri,
     background: theme.bgCard,
-    border: `1px solid ${theme.border}`,
+    border: `1px solid ${theme.glassBorder}`,
     padding: "3px 8px",
-    borderRadius: 2,
+    borderRadius: theme.radiusSm,
     cursor: "pointer",
     transition: "all 0.2s ease",
+    boxShadow: theme.neuRaisedSm,
   },
   cardEditBtn: {
     fontSize: 9,

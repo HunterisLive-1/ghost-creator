@@ -742,7 +742,7 @@ def _assemble(
         src = clips[i] if i < len(clips) else None
         src_path = _clip_source_path(src)
         dst = tmp / f"t_{i:02d}.mp4"
-        seg_vf = segment_trim_vf(vf, dur, seg.get("effect"), seg.get("transition"))
+        seg_vf = segment_trim_vf(vf, dur, seg.get("effect"), seg.get("transition"), seg.get("color"))
 
         _notify(progress_callback, f"  ✂️  Clip {i+1}/{len(segments)}: {dur:.1f}s")
 
