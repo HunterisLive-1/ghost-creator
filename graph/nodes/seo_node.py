@@ -97,6 +97,7 @@ SEO Rules:
             "seo_tags": result.tags,
             "seo_optimized": True,
             "script": {**script, "metadata": {
+                **metadata,
                 "title": result.title,
                 "description": result.description,
                 "tags": result.tags

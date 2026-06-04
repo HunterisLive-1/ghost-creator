@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent, CSSProperties } from "react";
+import type { ChangeEvent, CSSProperties, MouseEvent as ReactMouseEvent } from "react";
 import {
   Timeline,
   TimelineState,
@@ -20,13 +20,16 @@ import {
 import type {
   ClipAsset,
   EditorAsset,
+  EditorColor,
   EditorItemKind,
   EditorJson,
   EditorTimelineItem,
   EditorTrack,
+  EditorTransform,
   SegmentActionData,
 } from "./types";
 import {
+  DEFAULT_COLOR,
   DEFAULT_OVERLAY_TRANSFORM,
   DEFAULT_SUBTITLE_STYLE,
   EFFECT_PRESETS,
@@ -57,6 +60,98 @@ const TRACK_LABELS: Record<string, string> = {
   subtitle: "Subtitle",
 };
 
+const waveCache = new Map<string, number[]>();
+
+/** Lightweight audio waveform drawn inside an audio/music clip on the timeline. */
+function WaveformBars({ path }: { path: string }) {
+  const [peaks, setPeaks] = useState<number[]>(() => waveCache.get(path) ?? []);
+  useEffect(() => {
+    if (waveCache.has(path)) {
+      setPeaks(waveCache.get(path)!);
+      return;
+    }
+    let alive = true;
+    fetch(`${getApiBaseUrl()}/api/history/clip-waveform?path=${encodeURIComponent(path)}&buckets=120`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (alive && Array.isArray(d.peaks)) {
+          waveCache.set(path, d.peaks);
+          setPeaks(d.peaks);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [path]);
+  if (!peaks.length) return null;
+  return (
+    <svg
+      width="100%"
+      height="100%"
+      preserveAspectRatio="none"
+      viewBox={`0 0 ${peaks.length} 100`}
+      style={{ position: "absolute", inset: 0, opacity: 0.55 }}
+    >
+      {peaks.map((p, i) => {
+        const h = Math.max(2, p * 100);
+        return <rect key={i} x={i} y={(100 - h) / 2} width={0.9} height={h} fill={theme.accentSec} />;
+      })}
+    </svg>
+  );
+}
+
+/** Build a CSS `filter` string approximating the FFmpeg effect + color grade (WYSIWYG). */
+function cssFilterForItem(item?: EditorTimelineItem | null): string {
+  if (!item) return "none";
+  const parts: string[] = [];
+  const fx = (item.effect || "").toLowerCase();
+  if (fx.includes("b&w") || fx.includes("grayscale")) parts.push("grayscale(1)");
+  else if (fx === "sepia") parts.push("sepia(0.85)");
+  else if (fx.includes("dream") || fx === "dream blur") parts.push("blur(3px)");
+  else if (fx === "sharpen") parts.push("contrast(1.15)");
+  else if (fx === "vignette") parts.push("brightness(0.9)");
+  else if (fx === "warm") parts.push("sepia(0.25) saturate(1.2)");
+  else if (fx === "cool") parts.push("hue-rotate(-12deg) saturate(1.1)");
+  else if (fx.includes("glow") || fx === "retro glow") parts.push("brightness(1.1) saturate(1.25)");
+  else if (fx.includes("vhs")) parts.push("saturate(1.3) contrast(1.1)");
+  const c = item.color;
+  if (c) {
+    parts.push(`brightness(${(1 + (c.brightness ?? 0)).toFixed(3)})`);
+    parts.push(`contrast(${(c.contrast ?? 1).toFixed(3)})`);
+    parts.push(`saturate(${(c.saturation ?? 1).toFixed(3)})`);
+  }
+  return parts.length ? parts.join(" ") : "none";
+}
+
+/** Interpolate an overlay's transform from its keyframes at the given timeline time. */
+function transformAtTime(item: EditorTimelineItem, time: number): EditorTransform {
+  const base = item.transform ?? DEFAULT_OVERLAY_TRANSFORM;
+  const kfs = item.keyframes;
+  if (!kfs || kfs.length === 0) return base;
+  const sorted = [...kfs].sort((a, b) => a.time - b.time);
+  if (time <= sorted[0].time) return { ...base, ...sorted[0].transform };
+  const last = sorted[sorted.length - 1];
+  if (time >= last.time) return { ...base, ...last.transform };
+  let a = sorted[0];
+  let b = last;
+  for (let i = 0; i < sorted.length - 1; i++) {
+    if (time >= sorted[i].time && time <= sorted[i + 1].time) {
+      a = sorted[i];
+      b = sorted[i + 1];
+      break;
+    }
+  }
+  const span = b.time - a.time || 1;
+  const f = Math.max(0, Math.min(1, (time - a.time) / span));
+  const lerp = (k: keyof EditorTransform) => {
+    const av = (a.transform[k] ?? base[k]) as number;
+    const bv = (b.transform[k] ?? base[k]) as number;
+    return av + (bv - av) * f;
+  };
+  return { x: lerp("x"), y: lerp("y"), scale: lerp("scale"), opacity: lerp("opacity"), rotation: lerp("rotation") };
+}
+
 export function TimelineEditor({
   runDir,
   editorData,
@@ -78,11 +173,19 @@ export function TimelineEditor({
   const pendingSeekRef = useRef<number | null>(null);
   const historyRef = useRef<EditorJson[]>([]);
   const redoRef = useRef<EditorJson[]>([]);
+  const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  const previewWrapRef = useRef<HTMLDivElement>(null);
+  const audioElsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const dragRef = useRef<{ id: string; mode: "move" | "resize"; startX: number; startY: number; startT: EditorTransform } | null>(null);
 
   const project = useMemo(
-    () => ensureV2EditorJson(editorData, editClips, stockClips),
-    [editorData, editClips, stockClips]
+    () => ensureV2EditorJson(editorData, editClips, stockClips, `${runDir}/voiceover.mp3`),
+    [editorData, editClips, stockClips, runDir]
   );
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const onChangeRef = useRef(onEditorDataChange);
+  onChangeRef.current = onEditorDataChange;
   const [timelineRows, setTimelineRows] = useState<TimelineRow[]>([]);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [scaleWidth, setScaleWidth] = useState(project.timeline_settings?.zoom ?? 80);
@@ -90,6 +193,10 @@ export function TimelineEditor({
   const [stockMusic, setStockMusic] = useState<{ name: string; filename: string; path: string }[]>([]);
   const [debugOpen, setDebugOpen] = useState(false);
   const [uploading, setUploading] = useState<UploadKind | "">("");
+  const [historyLen, setHistoryLen] = useState(0);
+  const [redoLen, setRedoLen] = useState(0);
+  const [ncsQuery, setNcsQuery] = useState("");
+  const [musicBusy, setMusicBusy] = useState(false);
 
   const { editorData: initialRows, effects, totalDuration } = useMemo(
     () => editorJsonToTimeline(project, editClips),
@@ -141,6 +248,8 @@ export function TimelineEditor({
       if (pushHistory) {
         historyRef.current = [...historyRef.current.slice(-49), project];
         redoRef.current = [];
+        setHistoryLen(historyRef.current.length);
+        setRedoLen(0);
       }
       onEditorDataChange(next);
     },
@@ -160,6 +269,8 @@ export function TimelineEditor({
     const previous = historyRef.current.pop();
     if (!previous) return;
     redoRef.current = [...redoRef.current, project];
+    setHistoryLen(historyRef.current.length);
+    setRedoLen(redoRef.current.length);
     onEditorDataChange(previous);
   };
 
@@ -167,6 +278,8 @@ export function TimelineEditor({
     const next = redoRef.current.pop();
     if (!next) return;
     historyRef.current = [...historyRef.current, project];
+    setHistoryLen(historyRef.current.length);
+    setRedoLen(redoRef.current.length);
     onEditorDataChange(next);
   };
 
@@ -266,6 +379,87 @@ export function TimelineEditor({
     setSelectedItemId(null);
   };
 
+  // Ripple delete: remove the clip and pull later clips on the same track left.
+  const rippleDeleteSelected = () => {
+    if (!selectedItem) return;
+    const { id, trackId, start, end } = selectedItem;
+    const gap = end - start;
+    updateProjectItems((items) =>
+      items
+        .filter((item) => item.id !== id)
+        .map((item) =>
+          item.trackId === trackId && item.start >= end
+            ? { ...item, start: Math.max(0, item.start - gap), end: Math.max(0.1, item.end - gap) }
+            : item
+        )
+    );
+    setSelectedItemId(null);
+  };
+
+  const updateColor = (key: keyof EditorColor, value: number) => {
+    if (!selectedItem) return;
+    const color: EditorColor = { ...DEFAULT_COLOR, ...(selectedItem.color ?? {}), [key]: value };
+    updateSelectedItem({ color });
+  };
+
+  const removeKeyframeAt = (index: number) => {
+    if (!selectedItem?.keyframes) return;
+    updateSelectedItem({ keyframes: selectedItem.keyframes.filter((_, i) => i !== index) });
+  };
+
+  // Drag/resize an overlay (text/image) directly in the preview panel.
+  const beginOverlayDrag = (e: ReactMouseEvent, item: EditorTimelineItem, mode: "move" | "resize") => {
+    e.preventDefault();
+    e.stopPropagation();
+    setSelectedItemId(item.id);
+    // single undo snapshot at the start of the gesture
+    historyRef.current = [...historyRef.current.slice(-49), projectRef.current];
+    redoRef.current = [];
+    setHistoryLen(historyRef.current.length);
+    setRedoLen(0);
+    dragRef.current = {
+      id: item.id,
+      mode,
+      startX: e.clientX,
+      startY: e.clientY,
+      startT: { ...DEFAULT_OVERLAY_TRANSFORM, ...(item.transform ?? {}) },
+    };
+  };
+
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      const d = dragRef.current;
+      const wrap = previewWrapRef.current;
+      if (!d || !wrap) return;
+      const rect = wrap.getBoundingClientRect();
+      let patch: Partial<EditorTransform>;
+      if (d.mode === "move") {
+        patch = {
+          x: Math.max(0, Math.min(1, d.startT.x + (e.clientX - d.startX) / rect.width)),
+          y: Math.max(0, Math.min(1, d.startT.y + (e.clientY - d.startY) / rect.height)),
+        };
+      } else {
+        patch = { scale: Math.max(0.1, Math.min(4, d.startT.scale + (e.clientX - d.startX) / 250)) };
+      }
+      const cur = projectRef.current;
+      onChangeRef.current({
+        ...cur,
+        items: (cur.items ?? []).map((i) =>
+          i.id === d.id ? { ...i, transform: { ...DEFAULT_OVERLAY_TRANSFORM, ...(i.transform ?? {}), ...patch } } : i
+        ),
+      });
+    };
+    const onUp = () => {
+      dragRef.current = null;
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, []);
+
   const addKeyframe = () => {
     if (!selectedItem) return;
     const transform = selectedItem.transform ?? DEFAULT_OVERLAY_TRANSFORM;
@@ -296,6 +490,48 @@ export function TimelineEditor({
       size_mb: 0,
     };
     commitProject({ ...project, assets: [...(project.assets ?? []).filter((a) => a.id !== asset.id), asset] });
+  };
+
+  const setBgMusic = (path: string) => {
+    // Drop the previous music mirror so injectMediaItems recreates it for the new track.
+    const items = (project.items ?? []).filter((i) => i.id !== "music-bg");
+    const assets = (project.assets ?? []).filter((a) => a.id !== "asset-bgmusic");
+    commitProject({
+      ...project,
+      items,
+      assets,
+      bg_music: path || undefined,
+      bg_music_volume: project.bg_music_volume ?? 0.25,
+    });
+  };
+
+  const handleLocalMusic = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setMusicBusy(true);
+    try {
+      const res = await api.uploadMusic(runDir, file);
+      setBgMusic(res.path);
+    } catch (err) {
+      alert(`Music upload failed: ${err}`);
+    } finally {
+      setMusicBusy(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleNcsFetch = async () => {
+    if (!ncsQuery.trim() || musicBusy) return;
+    setMusicBusy(true);
+    try {
+      const res = await api.fetchMusic(runDir, ncsQuery.trim());
+      setBgMusic(res.path);
+      setNcsQuery("");
+    } catch (err) {
+      alert(`Music fetch failed: ${err}`);
+    } finally {
+      setMusicBusy(false);
+    }
   };
 
   const handleUpload = async (kind: UploadKind, e: ChangeEvent<HTMLInputElement>) => {
@@ -332,6 +568,15 @@ export function TimelineEditor({
     );
   }, [player.currentTime, project.items]);
 
+  // Audio/music items that the preview should play (narration handled separately).
+  const previewAudioItems = useMemo(
+    () =>
+      (project.items ?? []).filter(
+        (i) => (i.kind === "audio" || i.kind === "music") && i.id !== "vo-main" && i.assetId && assetsById.has(i.assetId)
+      ),
+    [project.items, assetsById]
+  );
+
   const syncVideoToTime = useCallback(
     (time: number) => {
       const item = (project.items ?? []).find((candidate) => candidate.kind === "video" && time >= candidate.start && time < candidate.end);
@@ -346,7 +591,7 @@ export function TimelineEditor({
         el.load();
         pendingSeekRef.current = offset;
         setPreviewError("");
-      } else if (el.readyState >= 1 && Math.abs(el.currentTime - offset) > (player.isPlaying ? 0.8 : 0.05)) {
+      } else if (el.readyState >= 2 && Math.abs(el.currentTime - offset) > (player.isPlaying ? 0.4 : 0.05)) {
         el.currentTime = offset;
       }
       if (el.readyState >= 2) {
@@ -354,13 +599,33 @@ export function TimelineEditor({
         if (!player.isPlaying && !el.paused) el.pause();
       }
       const audio = audioRef.current;
-      if (audio) {
+      if (audio && audio.readyState >= 1) {
         if (Math.abs(audio.currentTime - time) > 0.2) audio.currentTime = time;
         if (player.isPlaying && audio.paused) void audio.play().catch(() => undefined);
         if (!player.isPlaying && !audio.paused) audio.pause();
       }
+
+      // Multi-track audio: play every audio/music timeline item (except the
+      // narration item "vo-main", which the dedicated voiceover element handles).
+      for (const item of project.items ?? []) {
+        if (item.kind !== "audio" && item.kind !== "music") continue;
+        if (item.id === "vo-main") continue;
+        const el = audioElsRef.current.get(item.id);
+        if (!el) continue;
+        const vol = item.id === "music-bg" ? (project.bg_music_volume ?? 0.25) : (item.volume ?? 1);
+        el.volume = Math.max(0, Math.min(1, vol));
+        const within = time >= item.start && time < item.end && !item.muted;
+        if (within && el.readyState >= 1) {
+          const off = Math.max(0, (item.sourceStart ?? 0) + time - item.start);
+          if (Math.abs(el.currentTime - off) > 0.3) el.currentTime = off;
+          if (player.isPlaying && el.paused) void el.play().catch(() => undefined);
+          if (!player.isPlaying && !el.paused) el.pause();
+        } else if (!el.paused) {
+          el.pause();
+        }
+      }
     },
-    [assetsById, player.isPlaying, project.items]
+    [assetsById, player.isPlaying, project.items, project.bg_music_volume]
   );
 
   useEffect(() => {
@@ -373,30 +638,34 @@ export function TimelineEditor({
     return () => cancelAnimationFrame(id);
   }, [player.currentTime, scaleWidth]);
 
+  // Keep the latest handler in a ref so the listener registers exactly once
+  // (avoids re-binding on every render) while always using fresh closures.
+  keyHandlerRef.current = (e: KeyboardEvent) => {
+    if ((e.target as HTMLElement)?.tagName?.match(/INPUT|TEXTAREA|SELECT/)) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      undo();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+      e.preventDefault();
+      redo();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      onSave();
+    } else if (e.key === " ") {
+      e.preventDefault();
+      player.isPlaying ? player.pause() : player.play();
+    } else if (e.key.toLowerCase() === "s") {
+      splitSelectedOrAtPlayhead();
+    } else if (e.key === "Delete" || e.key === "Backspace") {
+      deleteSelected();
+    }
+  };
+
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName?.match(/INPUT|TEXTAREA|SELECT/)) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        undo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
-        e.preventDefault();
-        redo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        onSave();
-      } else if (e.key === " ") {
-        e.preventDefault();
-        player.isPlaying ? player.pause() : player.play();
-      } else if (e.key.toLowerCase() === "s") {
-        splitSelectedOrAtPlayhead();
-      } else if (e.key === "Delete" || e.key === "Backspace") {
-        deleteSelected();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  });
+    const handler = (e: KeyboardEvent) => keyHandlerRef.current?.(e);
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
 
   const selectedAsset = selectedItem?.assetId ? assetsById.get(selectedItem.assetId) : undefined;
 
@@ -412,17 +681,18 @@ export function TimelineEditor({
         />
         <span style={styles.meta}>{project.aspect_ratio} | {(project.tracks ?? []).length} tracks | {totalDuration.toFixed(1)}s</span>
         <div style={styles.headerActions}>
-          <button type="button" style={styles.toolBtn} onClick={undo} disabled={!historyRef.current.length}>Undo</button>
-          <button type="button" style={styles.toolBtn} onClick={redo} disabled={!redoRef.current.length}>Redo</button>
+          <button type="button" style={styles.toolBtn} onClick={undo} disabled={!historyLen}>Undo</button>
+          <button type="button" style={styles.toolBtn} onClick={redo} disabled={!redoLen}>Redo</button>
           <button type="button" style={styles.saveBtn} onClick={onSave} disabled={saving || rerendering}>{saving ? "Saving..." : "Save"}</button>
           <button type="button" style={styles.exportBtn} onClick={onExport} disabled={saving || rerendering}>{rerendering ? "Exporting..." : "Export"}</button>
         </div>
       </header>
 
       <div style={styles.toolbar}>
-        <button type="button" style={styles.toolBtn} onClick={splitSelectedOrAtPlayhead}>Split</button>
+        <button type="button" style={styles.toolBtn} onClick={splitSelectedOrAtPlayhead}>✂ Split</button>
         <button type="button" style={styles.toolBtn} onClick={duplicateSelected} disabled={!selectedItem}>Duplicate</button>
         <button type="button" style={styles.dangerBtn} onClick={deleteSelected} disabled={!selectedItem}>Delete</button>
+        <button type="button" style={styles.dangerBtn} onClick={rippleDeleteSelected} disabled={!selectedItem}>Ripple Del</button>
         <button type="button" style={styles.toolBtn} onClick={addTextOverlay}>Text</button>
         {(["video", "overlay", "audio", "music", "subtitle"] as EditorTrack["type"][]).map((type) => (
           <button key={type} type="button" style={styles.toolBtn} onClick={() => addTrack(type)}>+ {TRACK_LABELS[type]}</button>
@@ -448,16 +718,47 @@ export function TimelineEditor({
           </section>
 
           <section style={styles.panel}>
-            <h3 style={styles.panelTitle}>Stock Music</h3>
+            <h3 style={styles.panelTitle}>Background Music</h3>
+            <label style={styles.label}>Stock library</label>
             <select
               style={styles.input}
-              value={project.bg_music ?? ""}
-              onChange={(e) => commitProject({ ...project, bg_music: e.target.value || undefined, bg_music_volume: project.bg_music_volume ?? 0.25 })}
+              value={stockMusic.some((m) => m.path === project.bg_music) ? project.bg_music : ""}
+              onChange={(e) => setBgMusic(e.target.value)}
             >
               <option value="">None</option>
-              {stockMusic.map((m) => <option key={m.filename} value={m.filename}>{m.name}</option>)}
+              {stockMusic.map((m) => <option key={m.filename} value={m.path}>{m.name}</option>)}
             </select>
-            <label style={styles.label}>Music Volume</label>
+
+            <label style={styles.label}>From computer</label>
+            <label style={{ ...styles.uploadBtn, display: "inline-block", textAlign: "center" }}>
+              {musicBusy ? "Working…" : "🎵 Choose music file"}
+              <input hidden type="file" accept="audio/*" disabled={musicBusy} onChange={(e) => void handleLocalMusic(e)} />
+            </label>
+
+            <label style={styles.label}>NCS / YouTube (royalty-free)</label>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input
+                style={{ ...styles.input, flex: 1 }}
+                placeholder="search or paste URL"
+                value={ncsQuery}
+                disabled={musicBusy}
+                onChange={(e) => setNcsQuery(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") void handleNcsFetch(); }}
+              />
+              <button type="button" style={styles.toolBtn} disabled={musicBusy || !ncsQuery.trim()} onClick={() => void handleNcsFetch()}>
+                {musicBusy ? "…" : "Get"}
+              </button>
+            </div>
+            <p style={styles.hint}>NCS tracks are free to use — credit the artist in your description.</p>
+
+            {project.bg_music && (
+              <p style={{ ...styles.hint, color: theme.accentSec, marginTop: 6 }}>
+                ♪ {String(project.bg_music).split(/[\\/]/).pop()}
+                <button type="button" style={{ ...styles.iconBtn, marginLeft: 6 }} onClick={() => setBgMusic("")}>x</button>
+              </p>
+            )}
+
+            <label style={styles.label}>Music Volume ({Math.round((project.bg_music_volume ?? 0.25) * 100)}%)</label>
             <input
               type="range"
               min={0}
@@ -478,13 +779,12 @@ export function TimelineEditor({
         </aside>
 
         <div style={styles.center}>
-          <div style={styles.previewWrap}>
+          <div ref={previewWrapRef} style={styles.previewWrap}>
             <video
               ref={videoRef}
-              style={styles.previewVideo}
+              style={{ ...styles.previewVideo, filter: cssFilterForItem(activeVideoItem) }}
               muted
               playsInline
-              crossOrigin="anonymous"
               onLoadedData={() => {
                 const el = videoRef.current;
                 if (el && pendingSeekRef.current !== null) {
@@ -497,22 +797,56 @@ export function TimelineEditor({
             />
             {!activeVideoItem && <div style={styles.emptyPreview}>No video item at playhead</div>}
             {overlayItems.map((item) => {
-              const transform = item.transform ?? DEFAULT_OVERLAY_TRANSFORM;
+              const tf = transformAtTime(item, player.currentTime || 0);
               const asset = item.assetId ? assetsById.get(item.assetId) : undefined;
-              const common: CSSProperties = {
+              const selected = selectedItemId === item.id;
+              const wrapperStyle: CSSProperties = {
                 position: "absolute",
-                left: `${transform.x * 100}%`,
-                top: `${transform.y * 100}%`,
-                opacity: transform.opacity,
-                transform: `translate(-50%, -50%) scale(${transform.scale}) rotate(${transform.rotation}deg)`,
-                pointerEvents: "none",
+                left: `${tf.x * 100}%`,
+                top: `${tf.y * 100}%`,
+                transform: "translate(-50%, -50%)",
+                pointerEvents: "auto",
+                cursor: "move",
+                outline: selected ? `1px dashed ${theme.accentSec}` : "none",
+                outlineOffset: 4,
               };
-              if (item.kind === "image" || item.kind === "logo") {
-                return asset ? <img key={item.id} src={clipMediaUrl(asset.path)} style={{ ...common, maxWidth: "45%", maxHeight: "45%" }} /> : null;
-              }
-              return <div key={item.id} style={{ ...common, color: item.style?.color ?? "#fff", fontSize: item.style?.font_size ?? 48, fontWeight: 800, textShadow: "0 2px 8px #000" }}>{item.text}</div>;
+              const innerStyle: CSSProperties = {
+                transform: `scale(${tf.scale}) rotate(${tf.rotation}deg)`,
+                opacity: tf.opacity,
+              };
+              const content =
+                item.kind === "image" || item.kind === "logo"
+                  ? asset
+                    ? <img src={clipMediaUrl(asset.path)} draggable={false} style={{ ...innerStyle, maxWidth: "45vmin", maxHeight: "45vmin", display: "block" }} />
+                    : null
+                  : <div style={{ ...innerStyle, color: item.style?.color ?? "#fff", fontSize: item.style?.font_size ?? 48, fontWeight: 800, textShadow: "0 2px 8px #000", whiteSpace: "pre-wrap", textAlign: "center", maxWidth: "80vw" }}>{item.text}</div>;
+              return (
+                <div key={item.id} style={wrapperStyle} onMouseDown={(e) => beginOverlayDrag(e, item, "move")}>
+                  {content}
+                  {selected && (
+                    <div
+                      onMouseDown={(e) => beginOverlayDrag(e, item, "resize")}
+                      style={{ position: "absolute", right: -7, bottom: -7, width: 13, height: 13, background: theme.accentSec, borderRadius: 3, cursor: "nwse-resize", boxShadow: "0 0 6px rgba(0,229,199,0.6)" }}
+                    />
+                  )}
+                </div>
+              );
             })}
-            <audio ref={audioRef} src={voiceoverUrl} preload="auto" crossOrigin="anonymous" />
+            <audio ref={audioRef} src={voiceoverUrl} preload="auto" />
+            {previewAudioItems.map((item) => {
+              const asset = assetsById.get(item.assetId!);
+              return (
+                <audio
+                  key={item.id}
+                  ref={(el) => {
+                    if (el) audioElsRef.current.set(item.id, el);
+                    else audioElsRef.current.delete(item.id);
+                  }}
+                  src={asset ? clipMediaUrl(asset.path) : undefined}
+                  preload="auto"
+                />
+              );
+            })}
             {previewError && <div style={styles.previewError}>{previewError}</div>}
           </div>
           <TransportBar player={player} />
@@ -550,11 +884,32 @@ export function TimelineEditor({
                 onCursorDrag={(time) => syncVideoToTime(time)}
                 getActionRender={(action) => {
                   const data = (action?.data ?? {}) as Partial<SegmentActionData>;
+                  const item = (project.items ?? []).find((i) => i.id === (data.itemId ?? action.id));
+                  const asset = item?.assetId ? assetsById.get(item.assetId) : undefined;
+                  const isVideo = data.kind === "video" && !!asset;
+                  const isAudio = (data.kind === "audio" || data.kind === "music") && !!asset;
+                  const thumbUrl = isVideo
+                    ? `${getApiBaseUrl()}/api/history/clip-thumb?path=${encodeURIComponent(asset!.path)}`
+                    : "";
                   return (
-                    <div style={{ ...styles.actionBlock, ...(selectedItemId === action.id ? styles.actionBlockActive : {}) }}>
-                      <span style={styles.actionTitle}>{data.text || data.clipName || data.kind || "Item"}</span>
-                      {data.transition && <span style={styles.actionBadge}>T</span>}
-                      {data.effect && <span style={styles.actionBadge}>FX</span>}
+                    <div
+                      style={{
+                        ...styles.actionBlock,
+                        ...(selectedItemId === action.id ? styles.actionBlockActive : {}),
+                        ...(thumbUrl
+                          ? {
+                              backgroundImage: `linear-gradient(rgba(2,8,10,0.30), rgba(2,8,10,0.6)), url("${thumbUrl}")`,
+                              backgroundSize: "cover",
+                              backgroundPosition: "center",
+                            }
+                          : {}),
+                        position: "relative",
+                      }}
+                    >
+                      {isAudio && asset && <WaveformBars path={asset.path} />}
+                      <span style={{ ...styles.actionTitle, position: "relative", zIndex: 1 }}>{data.text || data.clipName || data.kind || "Item"}</span>
+                      {data.transition && <span style={{ ...styles.actionBadge, position: "relative", zIndex: 1 }}>T</span>}
+                      {data.effect && <span style={{ ...styles.actionBadge, position: "relative", zIndex: 1 }}>FX</span>}
                     </div>
                   );
                 }}
@@ -587,11 +942,38 @@ export function TimelineEditor({
                       <option value="">None</option>
                       {TRANSITION_PRESETS.map((t) => <option key={t} value={t}>{t}</option>)}
                     </select>
+                    {selectedItem.transition && (
+                      <>
+                        <label style={styles.label}>Transition duration (s)</label>
+                        <input type="number" min={0.1} max={3} step={0.1} style={styles.input}
+                          value={selectedItem.transition_duration ?? 0.5}
+                          onChange={(e) => updateSelectedItem({ transition_duration: parseFloat(e.target.value) || 0.5 })} />
+                      </>
+                    )}
                     <label style={styles.label}>Effect</label>
                     <select style={styles.input} value={selectedItem.effect ?? ""} onChange={(e) => updateSelectedItem({ effect: e.target.value || undefined })}>
                       <option value="">None</option>
                       {EFFECT_PRESETS.map((fx) => <option key={fx} value={fx}>{fx}</option>)}
                     </select>
+                    <label style={styles.label}>Speed ({(selectedItem.speed ?? 1).toFixed(2)}x)</label>
+                    <input type="range" min={0.25} max={4} step={0.05} value={selectedItem.speed ?? 1}
+                      onChange={(e) => updateSelectedItem({ speed: parseFloat(e.target.value) })} />
+                    <h3 style={styles.panelTitle}>Color Grade</h3>
+                    {([
+                      ["brightness", -1, 1, 0.02],
+                      ["contrast", 0, 2, 0.02],
+                      ["saturation", 0, 3, 0.02],
+                      ["gamma", 0.1, 3, 0.02],
+                    ] as const).map(([key, min, max, step]) => (
+                      <label key={key} style={styles.label}>{key} ({((selectedItem.color ?? DEFAULT_COLOR)[key]).toFixed(2)})
+                        <input type="range" min={min} max={max} step={step}
+                          value={(selectedItem.color ?? DEFAULT_COLOR)[key]}
+                          onChange={(e) => updateColor(key, parseFloat(e.target.value))} />
+                      </label>
+                    ))}
+                    {selectedItem.color && (
+                      <button type="button" style={styles.toolBtn} onClick={() => updateSelectedItem({ color: undefined })}>Reset color</button>
+                    )}
                   </>
                 )}
                 {(selectedItem.kind === "text" || selectedItem.kind === "subtitle") && (
@@ -620,9 +1002,15 @@ export function TimelineEditor({
                       </label>
                     ))}
                     <div style={styles.row}>
-                      <button type="button" style={styles.toolBtn} onClick={addKeyframe}>Add Keyframe</button>
-                      <button type="button" style={styles.toolBtn} onClick={removeLastKeyframe}>Remove Keyframe</button>
+                      <button type="button" style={styles.toolBtn} onClick={addKeyframe}>+ Keyframe @ playhead</button>
+                      <button type="button" style={styles.toolBtn} onClick={removeLastKeyframe} disabled={!selectedItem.keyframes?.length}>Remove Last</button>
                     </div>
+                    {(selectedItem.keyframes ?? []).map((kf, i) => (
+                      <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4 }}>
+                        <span style={{ ...styles.hint, flex: 1 }}>#{i + 1} @ {kf.time.toFixed(2)}s</span>
+                        <button type="button" style={styles.iconBtn} onClick={() => removeKeyframeAt(i)}>x</button>
+                      </div>
+                    ))}
                     <p style={styles.hint}>{selectedItem.keyframes?.length ?? 0} keyframes</p>
                   </>
                 )}
@@ -637,51 +1025,67 @@ export function TimelineEditor({
   );
 }
 
+const glassPanel: CSSProperties = {
+  background: theme.glassBg,
+  backdropFilter: `blur(${theme.blur})`,
+  WebkitBackdropFilter: `blur(${theme.blur})`,
+};
+const neuBtn: CSSProperties = {
+  background: theme.bgCard,
+  border: `1px solid ${theme.glassBorder}`,
+  color: theme.textSec,
+  cursor: "pointer",
+  fontSize: 11,
+  borderRadius: theme.radiusSm,
+  boxShadow: theme.neuRaisedSm,
+  transition: "all 0.16s ease",
+};
+
 const styles: Record<string, CSSProperties> = {
   root: { display: "flex", flexDirection: "column", height: "100%", background: theme.bgMain, color: theme.textPri, minWidth: 0 },
-  header: { display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderBottom: `1px solid ${theme.border}`, background: theme.bgCard },
-  backBtn: { background: "transparent", border: `1px solid ${theme.border}`, color: theme.textSec, padding: "6px 10px", cursor: "pointer", fontSize: 12 },
-  titleInput: { flex: 1, background: theme.bgSec, border: `1px solid ${theme.border}`, color: theme.textPri, padding: "6px 10px", fontSize: 14, fontWeight: 700 },
-  meta: { fontSize: 11, color: theme.textHint, whiteSpace: "nowrap" },
+  header: { ...glassPanel, display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: `1px solid ${theme.glassBorder}` },
+  backBtn: { ...neuBtn, padding: "6px 12px", fontSize: 12 },
+  titleInput: { flex: 1, background: theme.glassBg, border: `1px solid ${theme.glassBorder}`, color: theme.textPri, padding: "7px 11px", fontSize: 14, fontWeight: 700, borderRadius: theme.radiusSm },
+  meta: { fontSize: 11, color: theme.textHint, whiteSpace: "nowrap", letterSpacing: 0.3 },
   headerActions: { display: "flex", gap: 6, marginLeft: "auto" },
-  toolbar: { display: "flex", alignItems: "center", gap: 6, padding: "7px 12px", borderBottom: `1px solid ${theme.border}`, background: theme.bgSec, overflowX: "auto" },
-  toolBtn: { padding: "5px 8px", background: theme.bgCard, border: `1px solid ${theme.border}`, color: theme.textSec, cursor: "pointer", fontSize: 11 },
-  dangerBtn: { padding: "5px 8px", background: "rgba(255,68,68,0.12)", border: "1px solid rgba(255,68,68,0.45)", color: theme.accentRed, cursor: "pointer", fontSize: 11 },
-  saveBtn: { padding: "6px 12px", background: theme.bgSec, border: `1px solid ${theme.border}`, color: theme.textPri, cursor: "pointer", fontSize: 12, fontWeight: 700 },
-  exportBtn: { padding: "6px 12px", background: "rgba(0,204,102,0.15)", border: `1px solid ${theme.accentGrn}`, color: theme.accentGrn, cursor: "pointer", fontSize: 12, fontWeight: 800 },
-  uploadBtn: { padding: "5px 8px", background: "rgba(191,0,255,0.11)", border: `1px solid ${theme.accentPri}`, color: theme.textPri, cursor: "pointer", fontSize: 11, whiteSpace: "nowrap" },
+  toolbar: { ...glassPanel, display: "flex", alignItems: "center", gap: 6, padding: "8px 14px", borderBottom: `1px solid ${theme.glassBorder}`, overflowX: "auto" },
+  toolBtn: { ...neuBtn, padding: "6px 10px" },
+  dangerBtn: { padding: "6px 10px", background: "rgba(255,92,108,0.12)", border: "1px solid rgba(255,92,108,0.45)", color: theme.accentRed, cursor: "pointer", fontSize: 11, borderRadius: theme.radiusSm, boxShadow: theme.neuRaisedSm },
+  saveBtn: { padding: "7px 16px", background: theme.gradAccent, border: "1px solid rgba(0,229,199,0.45)", color: "#04181A", cursor: "pointer", fontSize: 12, fontWeight: 800, borderRadius: theme.radiusSm, boxShadow: theme.neuRaisedSm, letterSpacing: 0.4 },
+  exportBtn: { padding: "7px 14px", background: "rgba(34,211,155,0.15)", border: `1px solid ${theme.accentGrn}`, color: theme.accentGrn, cursor: "pointer", fontSize: 12, fontWeight: 800, borderRadius: theme.radiusSm, boxShadow: theme.neuRaisedSm, letterSpacing: 0.4 },
+  uploadBtn: { ...neuBtn, padding: "6px 10px", color: theme.accentSec, whiteSpace: "nowrap" },
   main: { display: "flex", flex: 1, minHeight: 0 },
-  mediaBin: { width: 250, overflow: "auto", borderRight: `1px solid ${theme.border}`, background: theme.bgCard, padding: 8 },
-  inspector: { width: 280, overflow: "auto", borderLeft: `1px solid ${theme.border}`, background: theme.bgCard, padding: 8 },
-  panel: { marginBottom: 14 },
-  panelTitle: { fontSize: 11, fontWeight: 800, color: theme.textSec, margin: "0 0 8px", textTransform: "uppercase" },
-  assetList: { display: "flex", flexDirection: "column", gap: 4 },
-  assetRow: { display: "flex", gap: 6, alignItems: "center", textAlign: "left", padding: "6px 8px", background: theme.bgSec, border: `1px solid ${theme.border}`, color: theme.textSec, cursor: "pointer", minWidth: 0 },
-  assetType: { color: theme.accentPri, fontSize: 10, textTransform: "uppercase", width: 36 },
+  mediaBin: { width: 260, overflow: "auto", borderRight: `1px solid ${theme.glassBorder}`, ...glassPanel, padding: 12 },
+  inspector: { width: 290, overflow: "auto", borderLeft: `1px solid ${theme.glassBorder}`, ...glassPanel, padding: 12 },
+  panel: { marginBottom: 16 },
+  panelTitle: { fontSize: 11, fontWeight: 800, color: theme.accentSec, margin: "0 0 8px", textTransform: "uppercase", letterSpacing: 0.6 },
+  assetList: { display: "flex", flexDirection: "column", gap: 6 },
+  assetRow: { display: "flex", gap: 8, alignItems: "center", textAlign: "left", padding: "8px 10px", background: theme.bgCard, border: `1px solid ${theme.glassBorder}`, color: theme.textSec, cursor: "pointer", minWidth: 0, borderRadius: theme.radiusSm, boxShadow: theme.neuRaisedSm },
+  assetType: { color: theme.accentSec, fontSize: 9, fontWeight: 700, textTransform: "uppercase", width: 38, letterSpacing: 0.4 },
   assetName: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 11 },
-  label: { display: "block", fontSize: 10, color: theme.textHint, marginBottom: 5, marginTop: 8 },
-  input: { width: "100%", background: theme.bgSec, border: `1px solid ${theme.border}`, color: theme.textPri, fontSize: 11, padding: 6, boxSizing: "border-box" },
-  textarea: { width: "100%", background: theme.bgSec, border: `1px solid ${theme.border}`, color: theme.textPri, fontSize: 11, padding: 6, resize: "vertical", boxSizing: "border-box" },
-  colorInput: { width: "100%", height: 32, padding: 0, border: "none", cursor: "pointer" },
+  label: { display: "block", fontSize: 10, color: theme.textHint, marginBottom: 5, marginTop: 8, textTransform: "uppercase", letterSpacing: 0.4 },
+  input: { width: "100%", background: theme.glassBg, border: `1px solid ${theme.glassBorder}`, color: theme.textPri, fontSize: 11, padding: 7, boxSizing: "border-box", borderRadius: theme.radiusSm },
+  textarea: { width: "100%", background: theme.glassBg, border: `1px solid ${theme.glassBorder}`, color: theme.textPri, fontSize: 11, padding: 7, resize: "vertical", boxSizing: "border-box", borderRadius: theme.radiusSm },
+  colorInput: { width: "100%", height: 32, padding: 0, border: `1px solid ${theme.glassBorder}`, borderRadius: theme.radiusSm, cursor: "pointer", background: "transparent" },
   center: { flex: 1, display: "flex", flexDirection: "column", minWidth: 0 },
-  previewWrap: { flex: 1, minHeight: 220, background: "#000", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden" },
+  previewWrap: { flex: 1, minHeight: 220, background: "radial-gradient(circle at 50% 40%, #07141a 0%, #000 100%)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden" },
   previewVideo: { maxWidth: "100%", maxHeight: "100%", objectFit: "contain" },
   emptyPreview: { position: "absolute", color: theme.textHint, fontSize: 12 },
-  previewError: { position: "absolute", bottom: 8, left: 8, right: 8, padding: "6px 10px", background: "rgba(180,0,0,0.85)", color: "#fff", fontSize: 11, textAlign: "center" },
-  timelineWrap: { height: 260, borderTop: `1px solid ${theme.border}`, display: "flex", minWidth: 0 },
-  trackLabels: { width: 150, flexShrink: 0, borderRight: `1px solid ${theme.border}`, background: theme.bgCard, paddingTop: 24 },
-  trackLabel: { height: 48, display: "flex", alignItems: "center", gap: 4, padding: "0 6px", borderBottom: `1px solid ${theme.border}` },
+  previewError: { position: "absolute", bottom: 8, left: 8, right: 8, padding: "6px 10px", background: "rgba(255,92,108,0.85)", color: "#fff", fontSize: 11, textAlign: "center", borderRadius: theme.radiusSm },
+  timelineWrap: { height: 260, borderTop: `1px solid ${theme.glassBorder}`, display: "flex", minWidth: 0, background: "rgba(2,8,10,0.4)" },
+  trackLabels: { width: 150, flexShrink: 0, borderRight: `1px solid ${theme.glassBorder}`, ...glassPanel, paddingTop: 24 },
+  trackLabel: { height: 48, display: "flex", alignItems: "center", gap: 4, padding: "0 8px", borderBottom: `1px solid ${theme.glassBorder}` },
   trackName: { flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 10, color: theme.textSec },
-  iconBtn: { width: 18, height: 18, padding: 0, background: theme.bgSec, border: `1px solid ${theme.border}`, color: theme.textHint, cursor: "pointer", fontSize: 10 },
+  iconBtn: { width: 20, height: 20, padding: 0, background: theme.bgCard, border: `1px solid ${theme.glassBorder}`, color: theme.textHint, cursor: "pointer", fontSize: 10, borderRadius: 6 },
   timelineInner: { flex: 1, minWidth: 0, overflow: "hidden" },
-  actionBlock: { height: "100%", display: "flex", alignItems: "center", gap: 4, padding: "0 6px", background: "rgba(0,204,102,0.18)", border: "1px solid rgba(0,204,102,0.5)", borderRadius: 2, fontSize: 10, overflow: "hidden" },
-  actionBlockActive: { borderColor: theme.accentPri, boxShadow: `0 0 0 1px ${theme.accentPri} inset` },
+  actionBlock: { height: "100%", display: "flex", alignItems: "center", gap: 4, padding: "0 8px", background: "linear-gradient(135deg, rgba(20,184,166,0.35), rgba(59,130,246,0.30))", border: "1px solid rgba(0,229,199,0.5)", borderRadius: theme.radiusSm, fontSize: 10, overflow: "hidden", color: theme.textPri },
+  actionBlockActive: { borderColor: theme.accentSec, boxShadow: `0 0 0 1px ${theme.accentSec} inset, 0 0 12px rgba(0,229,199,0.4)` },
   actionTitle: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   actionBadge: { fontSize: 9, color: theme.accentWarn },
   selectedTitle: { color: theme.textPri, fontSize: 12, fontWeight: 700, marginBottom: 8 },
   grid2: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 },
   row: { display: "flex", gap: 6, marginTop: 8 },
   hint: { color: theme.textHint, fontSize: 11, lineHeight: 1.4 },
-  debugToggle: { width: "100%", padding: "6px 8px", background: "transparent", border: `1px solid ${theme.border}`, color: theme.textSec, cursor: "pointer", fontSize: 11 },
-  logs: { maxHeight: 120, overflow: "auto", margin: "8px 0 0", padding: 8, fontSize: 10, background: theme.bgSec, border: `1px solid ${theme.border}`, color: theme.textSec },
+  debugToggle: { ...neuBtn, width: "100%", padding: "6px 8px", background: "transparent", boxShadow: "none" },
+  logs: { maxHeight: 120, overflow: "auto", margin: "8px 0 0", padding: 8, fontSize: 10, background: "rgba(2,8,10,0.6)", border: `1px solid ${theme.glassBorder}`, color: theme.textSec, borderRadius: theme.radiusSm },
 };

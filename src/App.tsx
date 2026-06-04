@@ -84,54 +84,43 @@ export default function App() {
   if (!ready) {
     return (
       <div style={styles.loading}>
-        <span style={{ color: theme.accentPri }}>Initializing Neural Interface…</span>
+        <span style={styles.brandText}>Initializing Neural Interface…</span>
       </div>
     );
   }
 
   return (
     <div style={styles.root}>
-      {/* ── CSS animations ── */}
-      <style>{`
-        @keyframes spin { to { transform: rotate(360deg); } }
-        @keyframes dotPulse { 0%,100% { opacity:0.4; } 50% { opacity:1; } }
-        @keyframes shimmerMove { 0% { opacity:0; transform:translateX(-100%); } 50% { opacity:1; } 100% { opacity:0; transform:translateX(200%); } }
-        @keyframes bannerPulse { 0%,100% { box-shadow: inset 0 0 40px rgba(191,0,255,0.03); } 50% { box-shadow: inset 0 0 40px rgba(191,0,255,0.08); } }
-      `}</style>
-
       <header style={styles.topBar}>
-        <span style={styles.brand}>👻 GHOST CREATOR AI</span>
-        <span style={styles.badge}>v{version} ▋</span>
+        <span style={{ fontSize: 16 }}>👻</span>
+        <span style={styles.brandText}>GHOST CREATOR AI</span>
+        <span className="gc-chip" style={{ fontFamily: "monospace" }}>v{version}</span>
         <div style={styles.statusWrap}>
-          <span style={{ color: theme.textSec, fontFamily: "monospace", fontSize: 12 }}>
+          <span style={{ color: theme.textSec, fontFamily: "monospace", fontSize: 12, letterSpacing: 0.5 }}>
             {systemState === "READY" ? "SYSTEM READY" : systemState === "PROCESSING" ? "PROCESSING" : "SYSTEM ERROR"}
           </span>
-          <span style={{ ...styles.dot, background: stateColors[systemState] }} />
+          <span style={{ ...styles.dot, background: stateColors[systemState], boxShadow: `0 0 10px ${stateColors[systemState]}` }} />
         </div>
       </header>
       <div style={styles.accentLine} />
 
       <nav style={styles.tabs}>
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            style={{
-              ...styles.tabBtn,
-              ...(tab === t.id ? styles.tabActive : {}),
-              // Highlight documentary tab with pulse when pipeline running and we're elsewhere
-              ...(t.id === "documentary" && pipelineLive.running && tab !== "documentary"
-                ? styles.tabPulse : {}),
-            }}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-            {/* Live dot on documentary tab when running and on another tab */}
-            {t.id === "documentary" && pipelineLive.running && tab !== "documentary" && (
-              <span style={styles.liveDot} />
-            )}
-          </button>
-        ))}
+        {TABS.map((t) => {
+          const active = tab === t.id;
+          const liveElsewhere = t.id === "documentary" && pipelineLive.running && !active;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              className={`gc-tab${active ? " is-active" : ""}`}
+              style={liveElsewhere ? { boxShadow: theme.glowAccent } : undefined}
+              onClick={() => setTab(t.id)}
+            >
+              {t.label}
+              {liveElsewhere && <span style={styles.liveDot} />}
+            </button>
+          );
+        })}
       </nav>
 
       {/* ── PERSISTENT PIPELINE BANNER — visible on ALL tabs ── */}
@@ -153,23 +142,31 @@ export default function App() {
         </div>
 
         {tab === "upload" && (
-          <DirectUploadTab prefill={uploadPrefill} onPrefillConsumed={() => setUploadPrefill(null)} />
+          <div className="gc-fade-in" style={styles.tabPane}>
+            <DirectUploadTab prefill={uploadPrefill} onPrefillConsumed={() => setUploadPrefill(null)} />
+          </div>
         )}
         {tab === "settings" && (
-          <SettingsTab onBackendChange={refreshBackendLabel} />
+          <div className="gc-fade-in" style={styles.tabPane}>
+            <SettingsTab onBackendChange={refreshBackendLabel} />
+          </div>
         )}
         {tab === "history" && (
-          <HistoryTab
-            refreshKey={historyRefreshKey}
-            onOpenUpload={openDirectUpload}
-            onOpenEditor={openInEditor}
-          />
+          <div className="gc-fade-in" style={styles.tabPane}>
+            <HistoryTab
+              refreshKey={historyRefreshKey}
+              onOpenUpload={openDirectUpload}
+              onOpenEditor={openInEditor}
+            />
+          </div>
         )}
         {tab === "editor" && (
-          <EditorTab
-            runDir={editorRunDir}
-            onClearRunDir={() => setEditorRunDir(null)}
-          />
+          <div className="gc-fade-in" style={styles.tabPane}>
+            <EditorTab
+              runDir={editorRunDir}
+              onClearRunDir={() => setEditorRunDir(null)}
+            />
+          </div>
         )}
       </main>
 
@@ -179,46 +176,36 @@ export default function App() {
 }
 
 const styles: Record<string, React.CSSProperties> = {
-  root: { display: "flex", flexDirection: "column", height: "100%", background: theme.bgMain },
+  root: { display: "flex", flexDirection: "column", height: "100%", background: "transparent" },
   loading: { display: "flex", alignItems: "center", justifyContent: "center", height: "100%" },
   topBar: {
     display: "flex",
     alignItems: "center",
     gap: 12,
-    padding: "10px 20px",
-    background: theme.bgMain,
+    padding: "11px 20px",
+    background: theme.glassBg,
+    backdropFilter: "blur(14px)",
+    WebkitBackdropFilter: "blur(14px)",
+    borderBottom: `1px solid ${theme.glassBorder}`,
   },
-  brand: { color: theme.accentPri, fontWeight: 700, fontSize: 16, letterSpacing: 1 },
-  badge: {
-    border: `1px solid ${theme.accentPri}`,
-    background: theme.bgSec,
-    color: theme.accentPri,
-    padding: "2px 10px",
-    fontSize: 11,
-    fontWeight: 700,
+  brandText: {
+    fontWeight: 800,
+    fontSize: 16,
+    letterSpacing: 1,
+    backgroundImage: theme.gradAccent,
+    WebkitBackgroundClip: "text",
+    backgroundClip: "text",
+    WebkitTextFillColor: "transparent",
+    color: "transparent",
   },
   statusWrap: { marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 },
   dot: { width: 10, height: 10, borderRadius: "50%", display: "inline-block" },
-  accentLine: { height: 2, background: theme.accentPri },
+  accentLine: { height: 2, background: theme.gradAccent },
   tabs: {
     display: "flex",
-    gap: 4,
-    padding: "8px 15px 0",
-    background: theme.bgMain,
-  },
-  tabBtn: {
-    background: theme.bgMain,
-    border: "none",
-    color: theme.accentPri,
-    padding: "10px 16px",
-    fontSize: 12,
-    fontWeight: 600,
-    position: "relative",
-    cursor: "pointer",
-  },
-  tabActive: { background: theme.border, borderRadius: "4px 4px 0 0" },
-  tabPulse: {
-    animation: "tabGlow 1.5s ease-in-out infinite",
+    gap: 6,
+    padding: "10px 15px 0",
+    background: "transparent",
   },
   liveDot: {
     position: "absolute",
@@ -227,9 +214,10 @@ const styles: Record<string, React.CSSProperties> = {
     width: 6,
     height: 6,
     borderRadius: "50%",
-    background: "#BF00FF",
-    boxShadow: "0 0 6px #BF00FF",
+    background: theme.accentSec,
+    boxShadow: `0 0 6px ${theme.accentSec}`,
     animation: "dotPulse 1s ease-in-out infinite",
   },
   content: { flex: 1, overflow: "hidden", padding: "0 15px 5px" },
+  tabPane: { height: "100%" },
 };

@@ -126,7 +126,7 @@ def run_voiceover(
     output_path = Path(output_path).resolve()
     os.makedirs(str(output_path.parent), exist_ok=True)
     voiceover_path = str(output_path)
-    print(f"[DEBUG] Voiceover output path: {voiceover_path}")
+    log.debug(f"Voiceover output path: {voiceover_path}")
 
     backend = _get_backend()
 

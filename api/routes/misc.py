@@ -211,20 +211,45 @@ async def grok_ai_test_login() -> dict:
         return {"ok": False, "message": str(exc)}
 
 
+# Explicit MIME map — do NOT rely on mimetypes.guess_type, which is
+# registry-dependent on Windows and can return None/wrong types in the frozen
+# (PyInstaller) build, causing <video>/<audio> to refuse to play.
+_MEDIA_TYPES = {
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+    ".mkv": "video/x-matroska",
+    ".avi": "video/x-msvideo",
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".wav": "audio/wav",
+    ".aac": "audio/aac",
+    ".ogg": "audio/ogg",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+}
+
+
 @router.get("/api/local-file")
 def get_local_file(path: str):
     import os
     from fastapi import HTTPException
-    
+
     # Strip quotes if copied with quotes
     clean_path = path.strip('\'"')
     # Normalize path formatting
     clean_path = os.path.abspath(os.path.normpath(clean_path))
-    
+
     log.info(f"[local-file] Request path: {path} -> Normalized: {clean_path}")
-    
+
     if os.path.isfile(clean_path):
-        return FileResponse(clean_path)
-    
+        media_type = _MEDIA_TYPES.get(os.path.splitext(clean_path)[1].lower())
+        # FileResponse handles HTTP Range requests (needed for video seeking).
+        return FileResponse(clean_path, media_type=media_type) if media_type else FileResponse(clean_path)
+
     log.error(f"[local-file] File not found: {clean_path}")
     raise HTTPException(status_code=404, detail=f"File not found: {clean_path}")

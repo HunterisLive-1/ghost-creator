@@ -160,6 +160,23 @@ export const api = {
       music: { name: string; filename: string; path: string }[];
       sfx: { name: string; filename: string; path: string }[];
     }>("/api/history/stock-assets"),
+  uploadMusic: (runDir: string, file: File) => {
+    const formData = new FormData();
+    formData.append("run_dir", runDir);
+    formData.append("file", file);
+    return fetch(`${_baseUrl}/api/history/upload-music`, {
+      method: "POST",
+      body: formData,
+    }).then((res) => {
+      if (!res.ok) throw new Error("Upload music failed");
+      return res.json() as Promise<{ ok: boolean; filename: string; path: string }>;
+    });
+  },
+  fetchMusic: (runDir: string, query: string) =>
+    request<{ ok: boolean; filename: string; path: string }>("/api/history/fetch-music", {
+      method: "POST",
+      body: JSON.stringify({ run_dir: runDir, query }),
+    }),
 
 
   testOllama: (url: string) =>

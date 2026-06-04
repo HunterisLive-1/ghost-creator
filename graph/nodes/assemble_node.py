@@ -59,6 +59,7 @@ def _save_documentary_editor_json(
 
     meta = script.get("metadata") or {}
     payload = {
+        "schema_version": 1,
         "title": meta.get("title") or script.get("title") or "Untitled",
         "voiceover_text": script.get("voiceover_text", ""),
         "segments": editor_segments,

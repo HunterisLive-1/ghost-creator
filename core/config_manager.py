@@ -601,8 +601,8 @@ class ConfigManager:
 
         if target_duration_int < 60:
             target_duration_int = 60
-        if target_duration_int > 600:
-            target_duration_int = 600
+        if target_duration_int > 7200:
+            target_duration_int = 7200
 
         if target_duration_int != self.get("target_duration"):
             self.set("target_duration", target_duration_int)

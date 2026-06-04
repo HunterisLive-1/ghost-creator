@@ -83,7 +83,7 @@ export function HistoryTab({ refreshKey, onOpenUpload, onOpenEditor }: Props) {
                 <>
                   <button
                     type="button"
-                    style={{ ...styles.actionBtn, background: theme.accentPri, color: "#fff", borderColor: theme.accentPri }}
+                    style={{ ...styles.actionBtn, background: theme.gradAccent, color: "#04181A", borderColor: "rgba(0,229,199,0.45)", fontWeight: 700 }}
                     onClick={() => onOpenEditor(e.run_dir)}
                   >
                     ✂️ Open in Editor
@@ -111,14 +111,22 @@ export function HistoryTab({ refreshKey, onOpenUpload, onOpenEditor }: Props) {
   );
 }
 
+const glass: React.CSSProperties = {
+  background: theme.glassBg,
+  backdropFilter: `blur(${theme.blur})`,
+  WebkitBackdropFilter: `blur(${theme.blur})`,
+  border: `1px solid ${theme.glassBorder}`,
+  borderRadius: theme.radius,
+};
+
 const styles: Record<string, React.CSSProperties> = {
   root: { height: "100%", display: "flex", flexDirection: "column" },
-  toolbar: { display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderBottom: `1px solid ${theme.border}` },
-  title: { color: "#B060FF", fontWeight: 700, fontSize: 16 },
-  refreshBtn: { marginLeft: "auto", padding: "6px 12px", background: "transparent", border: `1px solid ${theme.accentPri}`, color: theme.accentPri, fontSize: 12 },
+  toolbar: { display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderBottom: `1px solid ${theme.glassBorder}` },
+  title: { color: theme.accentSec, fontWeight: 800, fontSize: 16, letterSpacing: 0.5 },
+  refreshBtn: { marginLeft: "auto", padding: "6px 12px", background: theme.bgCard, border: `1px solid ${theme.glassBorder}`, color: theme.accentSec, fontSize: 12, borderRadius: theme.radiusSm, boxShadow: theme.neuRaisedSm, cursor: "pointer" },
   list: { flex: 1, overflow: "auto", paddingTop: 12 },
   empty: { textAlign: "center", color: theme.textHint, padding: 80, fontFamily: "monospace", fontSize: 14 },
-  card: { background: theme.bgCard, border: `1px solid ${theme.border}`, padding: 16, marginBottom: 8 },
+  card: { ...glass, padding: 16, marginBottom: 10, boxShadow: "0 8px 24px rgba(0,0,0,0.30)" },
   cardTitle: { color: theme.textPri, fontWeight: 700, fontSize: 14, marginBottom: 4 },
-  actionBtn: { padding: "6px 12px", background: theme.bgSec, border: `1px solid ${theme.border}`, color: theme.accentPri, fontSize: 11 },
+  actionBtn: { padding: "6px 12px", background: theme.bgCard, border: `1px solid ${theme.glassBorder}`, color: theme.accentSec, fontSize: 11, borderRadius: theme.radiusSm, boxShadow: theme.neuRaisedSm, cursor: "pointer" },
 };

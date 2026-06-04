@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { theme } from "../theme/tokens";
 
 export interface PipelineLiveState {
   running: boolean;
@@ -17,10 +18,10 @@ interface Props {
 const STEP_ICONS = ["🔍", "📝", "🎙", "🎬", "⚙️", "📤"];
 
 const levelColor: Record<string, string> = {
-  ERROR: "#FF4444",
-  SUCCESS: "#00CC66",
-  WARNING: "#FFB800",
-  INFO: "#BCA2E8",
+  ERROR: theme.accentRed,
+  SUCCESS: theme.accentGrn,
+  WARNING: theme.accentWarn,
+  INFO: theme.textSec,
 };
 
 export function PipelineLiveBanner({ state, onGoToPipeline }: Props) {
@@ -62,7 +63,7 @@ export function PipelineLiveBanner({ state, onGoToPipeline }: Props) {
         <div style={styles.progressBar}>
           <div style={{ ...styles.progressFill, width: `${pct}%` }} />
           {/* Moving shimmer */}
-          <div style={{ ...styles.shimmer, left: `${Math.min(pct, 95)}%` }} />
+          <div style={styles.shimmer} />
         </div>
         <span style={styles.pct}>{pct}%</span>
       </div>
@@ -95,13 +96,14 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     gap: 12,
     padding: "6px 16px",
-    background: "linear-gradient(90deg, #0D0518 0%, #140826 50%, #0D0518 100%)",
-    borderBottom: "1px solid rgba(191, 0, 255, 0.4)",
-    borderTop: "1px solid rgba(191, 0, 255, 0.15)",
+    background: theme.glassBg,
+    backdropFilter: "blur(14px)",
+    WebkitBackdropFilter: "blur(14px)",
+    borderBottom: `1px solid ${theme.glassBorder}`,
+    borderTop: "1px solid rgba(0,229,199,0.10)",
     position: "relative",
     overflow: "hidden",
     minHeight: 36,
-    animation: "bannerPulse 3s ease-in-out infinite",
   },
   accent: {
     position: "absolute",
@@ -109,8 +111,8 @@ const styles: Record<string, React.CSSProperties> = {
     top: 0,
     bottom: 0,
     width: 3,
-    background: "linear-gradient(180deg, #BF00FF, #6600CC)",
-    boxShadow: "0 0 8px #BF00FF",
+    background: theme.gradAccent,
+    boxShadow: `0 0 10px ${theme.accentSec}`,
   },
   stepBadge: {
     display: "flex",
@@ -127,14 +129,14 @@ const styles: Record<string, React.CSSProperties> = {
   },
   stepNum: {
     fontSize: 9,
-    color: "rgba(191,0,255,0.7)",
+    color: theme.accentSec,
     fontFamily: "monospace",
     letterSpacing: 1,
     fontWeight: 700,
   },
   stepName: {
     fontSize: 11,
-    color: "#F0E6FF",
+    color: theme.textPri,
     fontFamily: "monospace",
     fontWeight: 700,
     letterSpacing: 0.5,
@@ -142,7 +144,7 @@ const styles: Record<string, React.CSSProperties> = {
   divider: {
     width: 1,
     height: 24,
-    background: "rgba(191,0,255,0.2)",
+    background: theme.glassBorder,
     flexShrink: 0,
   },
   progressWrap: {
@@ -154,31 +156,32 @@ const styles: Record<string, React.CSSProperties> = {
   progressBar: {
     flex: 1,
     height: 6,
-    background: "rgba(191,0,255,0.12)",
+    background: "rgba(0,229,199,0.10)",
     borderRadius: 3,
     overflow: "hidden",
     position: "relative",
-    border: "1px solid rgba(191,0,255,0.2)",
+    border: `1px solid ${theme.glassBorder}`,
   },
   progressFill: {
     height: "100%",
-    background: "linear-gradient(90deg, #6600CC, #BF00FF)",
+    background: theme.gradAccent,
+    backgroundSize: "180% 180%",
     borderRadius: 3,
     transition: "width 0.6s ease",
-    boxShadow: "0 0 6px #BF00FF",
+    boxShadow: `0 0 8px ${theme.accentSec}`,
+    animation: "gcGradientShift 2.4s ease infinite",
   },
   shimmer: {
     position: "absolute",
     top: 0,
-    width: 20,
+    width: 30,
     height: "100%",
-    background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent)",
-    animation: "shimmerMove 1.5s ease-in-out infinite",
-    transform: "translateX(-50%)",
+    background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.35), transparent)",
+    animation: "gcShimmer 1.6s ease-in-out infinite",
   },
   pct: {
     fontSize: 11,
-    color: "#BF00FF",
+    color: theme.accentSec,
     fontFamily: "monospace",
     fontWeight: 700,
     minWidth: 30,
@@ -192,7 +195,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   logDot: {
     fontSize: 8,
-    color: "#BF00FF",
+    color: theme.accentSec,
     animation: "dotPulse 1s ease-in-out infinite",
     flexShrink: 0,
   },
@@ -204,14 +207,14 @@ const styles: Record<string, React.CSSProperties> = {
     textOverflow: "ellipsis",
   },
   goBtn: {
-    padding: "4px 10px",
-    background: "rgba(191,0,255,0.15)",
-    border: "1px solid rgba(191,0,255,0.5)",
-    color: "#F0E6FF",
+    padding: "5px 12px",
+    background: "rgba(0,229,199,0.12)",
+    border: `1px solid ${theme.glassBorder}`,
+    color: theme.textPri,
     fontSize: 10,
     fontWeight: 700,
     fontFamily: "monospace",
-    borderRadius: 2,
+    borderRadius: theme.radiusSm,
     cursor: "pointer",
     whiteSpace: "nowrap",
     letterSpacing: 0.5,
@@ -221,8 +224,8 @@ const styles: Record<string, React.CSSProperties> = {
   spinner: {
     width: 14,
     height: 14,
-    border: "2px solid rgba(191,0,255,0.2)",
-    borderTop: "2px solid #BF00FF",
+    border: "2px solid rgba(0,229,199,0.2)",
+    borderTop: `2px solid ${theme.accentSec}`,
     borderRadius: "50%",
     animation: "spin 0.8s linear infinite",
     flexShrink: 0,

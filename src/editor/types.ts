@@ -4,7 +4,10 @@ export interface EditorSegment {
   duration_hint: number;
   clip_name?: string;
   transition?: string;
+  transition_duration?: number;
   effect?: string;
+  color?: EditorColor;
+  speed?: number;
 }
 
 export interface SubtitleStyle {
@@ -94,6 +97,13 @@ export interface EditorKeyframe {
   transform: Partial<EditorTransform>;
 }
 
+export interface EditorColor {
+  brightness: number; // -1..1   (ffmpeg eq brightness)
+  contrast: number;   // 0..2    (1 = normal)
+  saturation: number; // 0..3    (1 = normal)
+  gamma: number;      // 0.1..3  (1 = normal)
+}
+
 export interface EditorTimelineItem {
   id: string;
   trackId: string;
@@ -111,7 +121,10 @@ export interface EditorTimelineItem {
   muted?: boolean;
   locked?: boolean;
   transition?: string;
+  transition_duration?: number;
   effect?: string;
+  color?: EditorColor;
+  speed?: number;
   voiceover?: string;
   video_query?: string;
   segmentIndex?: number;
@@ -126,18 +139,41 @@ export interface EditorTimelineSettings {
 export const TRANSITION_PRESETS = [
   "Cross Dissolve",
   "Fade to Black",
+  "Fade to White",
   "Dissolve",
-  "Zoom Blur",
-  "Whip Pan",
+  "Wipe Left",
+  "Wipe Right",
+  "Wipe Up",
+  "Wipe Down",
+  "Slide Left",
+  "Slide Right",
+  "Circle Open",
+  "Circle Close",
+  "Zoom In",
+  "Smooth Left",
+  "Smooth Right",
+  "Pixelize",
 ] as const;
 
 export const EFFECT_PRESETS = [
   "B&W Film",
+  "Sepia",
   "Cinematic Grain",
   "Dream Blur",
+  "Sharpen",
+  "Vignette",
+  "Warm",
+  "Cool",
   "Retro Glow",
   "VHS Overlay",
 ] as const;
+
+export const DEFAULT_COLOR: EditorColor = {
+  brightness: 0,
+  contrast: 1,
+  saturation: 1,
+  gamma: 1,
+};
 
 export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = {
   font_size: 28,

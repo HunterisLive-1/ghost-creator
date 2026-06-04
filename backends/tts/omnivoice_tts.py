@@ -186,7 +186,9 @@ def _start_server(cb=None) -> bool:
 
 def _kill_server() -> None:
     """Kill the process listening on the configured port to free VRAM."""
-    port = _server_url().rstrip("/").split(":")[-1]
+    from urllib.parse import urlparse
+
+    port = urlparse(_server_url()).port or 8004
     try:
         result = subprocess.run(
             ["netstat", "-ano", "-p", "TCP"],
