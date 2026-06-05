@@ -151,6 +151,74 @@ def _hindi_cinematic_monologue_block(lang: str) -> str:
     )
 
 
+def _research_facts_block(research_summary: str) -> str:
+    """
+    Inject the facts gathered by the research node so the script is grounded in
+    real names/dates/numbers instead of generic filler. Empty → no block.
+    """
+    summary = (research_summary or "").strip()
+    if not summary or len(summary) < 20:
+        return ""
+    # Keep it bounded so it never crowds out the rest of the prompt.
+    if len(summary) > 2500:
+        summary = summary[:2500].rsplit(" ", 1)[0] + " …"
+    return (
+        "\n════════════════════════════════════════════════════════\n"
+        "RESEARCH FACTS (ground the script in THESE — do not contradict them):\n"
+        f"{summary}\n"
+        "- Weave the specific names, dates, numbers, and events above into the narration.\n"
+        "- Prefer these concrete facts over vague generalities. Do NOT invent claims that\n"
+        "  contradict them; if a detail is missing, stay general rather than fabricating.\n"
+        "════════════════════════════════════════════════════════\n"
+    )
+
+
+def _performance_hint_block(past_performance_hint: str) -> str:
+    """
+    Inject insights from the channel's past video performance so the script can
+    lean into what worked. Skips placeholder/no-data values.
+    """
+    hint = (past_performance_hint or "").strip()
+    if not hint or hint.lower().startswith("no prior data") or len(hint) < 12:
+        return ""
+    if len(hint) > 800:
+        hint = hint[:800].rsplit(" ", 1)[0] + " …"
+    return (
+        "\n════════════════════════════════════════════════════════\n"
+        "CHANNEL PERFORMANCE INSIGHTS (what has worked on this channel — lean into it):\n"
+        f"{hint}\n"
+        "- Apply these learnings to the hook, pacing, and topic angle where it fits naturally.\n"
+        "- Do NOT mention analytics, retention, or these insights out loud in the voiceover.\n"
+        "════════════════════════════════════════════════════════\n"
+    )
+
+
+def _retention_framework_block() -> str:
+    """
+    Proven YouTube hook/retention guidance applied to the spoken voiceover.
+    Shared by shorts and documentary prompts so every script is built to hold
+    attention across the drop-off curve.
+    """
+    return (
+        "\n════════════════════════════════════════════════════════\n"
+        "YOUTUBE RETENTION FRAMEWORK (apply to the spoken voiceover):\n"
+        "- HOOK (first sentence / first 3 seconds): open a curiosity gap — a bold claim,\n"
+        "  surprising fact, or sharp question the viewer NEEDS the rest of the video to resolve.\n"
+        "  BANNED openers: 'In this video', 'Today we will talk about', 'Hello friends',\n"
+        "  'Have you ever wondered' — start in the middle of the action instead.\n"
+        "- OPEN LOOP: within the first few lines, tease a payoff that lands later\n"
+        "  (e.g. 'but the real twist is at the end') so viewers stay to get the answer.\n"
+        "- PATTERN INTERRUPTS: change angle or pace every few sentences — a new question,\n"
+        "  a contrast, a concrete example, a surprising number — so attention keeps resetting.\n"
+        "- SPECIFICITY: use real names, dates, places, and numbers (spelled as words). Concrete\n"
+        "  beats abstract every time; cut filler that says nothing.\n"
+        "- PAYOFF then CTA: resolve the open loop near the end, THEN close with a CTA that asks\n"
+        "  a specific question to drive comments ('which one surprised you — tell me below')\n"
+        "  plus a quick subscribe/follow ask. Engagement questions beat a bare 'subscribe'.\n"
+        "════════════════════════════════════════════════════════\n"
+    )
+
+
 def _youtube_metadata_rules(lang: str, lang_display: str) -> str:
     """
     YouTube title / description / tag instructions. Hindi voiceover uses Devanagari in
@@ -200,17 +268,24 @@ def _build_prompt(
     target_words: int,
     video_type: str,
     composition_hint: str,
+    research_summary: str = "",
+    past_performance_hint: str = "",
 ) -> str:
     """
     Build the full Gemini prompt for the given topic and voiceover language.
     voiceover_text  → in `lang`  (Hindi, English, Hinglish, etc.)
     image_prompts   → ALWAYS in English (for best Stable Diffusion results)
     metadata.title  → Hinglish (hi/hinglish) or per _youtube_metadata_rules; description/tags per same
+    research_summary → optional facts from the research node to ground the script.
+    past_performance_hint → optional channel analytics insights to steer hook/angle.
     """
     lang_display, script_rule = _lang_display_and_script(lang)
     voiceover_plain_rules = _voiceover_plain_format_rules()
     hindi_style = _hindi_cinematic_monologue_block(lang)
     youtube_meta_rules = _youtube_metadata_rules(lang, lang_display)
+    research_block = _research_facts_block(research_summary)
+    performance_block = _performance_hint_block(past_performance_hint)
+    retention_block = _retention_framework_block()
     duration_guidance = (
         "Keep it short, concise, and high-energy."
         if target_duration <= 90
@@ -231,7 +306,7 @@ and all tags MUST directly and specifically be about this exact topic: "{topic}"
 Do NOT talk about generic AI, technology, or unrelated subjects.
 Stay 100% on topic throughout the entire script.
 ════════════════════════════════════════════════════════
-
+{research_block}{performance_block}{retention_block}
 IMPORTANT LANGUAGE RULES:
 - "voiceover_text" MUST be written in {lang_display}. {script_rule}
 - "english_subtitle_text" MUST be in plain English, no emojis, no special characters.
@@ -287,11 +362,14 @@ Rules for metadata JSON structure (CRITICAL):
 Rules for voiceover_text:
 - MUST be specifically about: "{topic}" — do not drift to other subjects
 - MUST contain {target_words} words (±50) — this is non-negotiable
-- First sentence: shocking hook question/statement DIRECTLY related to the topic
+- Follow the YOUTUBE RETENTION FRAMEWORK above: curiosity-gap hook in the first sentence,
+  an early open loop, pattern interrupts throughout, then resolve the loop before the CTA
+- First sentence: a curiosity-gap hook DIRECTLY about the topic — no generic intros
 - Natural conversational speech — use commas and full stops for pacing and breathing
-- Short punchy sentences with natural pauses
-- Build to a mind-blowing fact or tip about the topic
-- End: short YouTube-style CTA in {lang_display} (subscribe / bell / follow)
+- Short punchy sentences with natural pauses; vary length to keep the rhythm alive
+- Build to a mind-blowing fact or tip about the topic, then pay off the open loop
+- End: resolve the loop, then a CTA in {lang_display} that asks a specific question to
+  spark comments + a quick subscribe/follow ask
 - Target: approximately {target_words} words
 - Write as if a real {lang_display}-speaking creator is talking — natural rhythm, not robotic
 - Follow VOICEOVER — PLAIN SPOKEN FORMAT above: no bracket tags, no emojis, no extra symbols in the spoken line
@@ -744,6 +822,8 @@ def generate_script(
     aspect_ratio: str = "9:16",
     image_count: int | None = None,
     script_config: dict | None = None,
+    research_summary: str = "",
+    past_performance_hint: str = "",
 ) -> dict:
     """
     Generate script using configured AI provider (Gemini or OpenAI).
@@ -755,6 +835,8 @@ def generate_script(
         aspect_ratio: "9:16" or "16:9"
         image_count: overrides config image.image_count when set
         script_config: flat config dict slice (from pipeline_runner); falls back to config manager
+        research_summary: optional facts from the research node to ground the script
+        past_performance_hint: optional channel analytics insights to steer hook/angle
     """
     cfg = script_config or {}
     language = (lang or VOICEOVER_LANG).lower()
@@ -775,6 +857,8 @@ def generate_script(
         target_words=target_words,
         video_type=video_type,
         composition_hint=composition_hint,
+        research_summary=research_summary,
+        past_performance_hint=past_performance_hint,
     )
 
     if provider == "openai":
@@ -807,13 +891,20 @@ def _default_narration_style_block() -> str:
     return (
         "\n════════════════════════════════════════════════════════\n"
         "DEFAULT NARRATION STYLE (apply when no creative brief given):\n"
-        "- Open with a SHOCKING HOOK — a provocative question or little-known fact that\n"
-        "  immediately challenges the viewer's assumption about this topic.\n"
+        "- HOOK: open with a curiosity-gap — a provocative question or little-known fact that\n"
+        "  immediately challenges the viewer's assumption. BANNED: 'In this video', 'Today',\n"
+        "  'Have you ever wondered', 'Hello friends'. Start inside the action.\n"
+        "- OPEN LOOP: tease a payoff early ('what happened next changed everything') and\n"
+        "  resolve it near the end, so viewers stay across the mid-video drop-off.\n"
+        "- PATTERN INTERRUPTS: shift angle/pace every segment — new question, contrast, example,\n"
+        "  surprising number — so attention keeps resetting instead of fading.\n"
+        "- MID-VIDEO RE-HOOK: around the midpoint, restate the stakes or pose a fresh question.\n"
         "- Tone: AUTHORITATIVE yet CONVERSATIONAL — like a National Geographic narrator\n"
         "  who speaks like a real person, not a textbook.\n"
         "- Vary sentence length: short punchy lines for impact, longer ones for depth.\n"
         "- Use SPECIFIC details: real names, dates, numbers, case studies — no vague generalities.\n"
-        "- Build natural tension across segments: hook → context → revelation → implication → CTA.\n"
+        "- Flow: hook → context → revelation → implication → payoff → CTA. End the CTA with a\n"
+        "  specific question that drives comments, plus a subscribe ask.\n"
         "════════════════════════════════════════════════════════\n"
     )
 
@@ -830,16 +921,24 @@ def _build_documentary_prompt(
     total_chapters: int = 1,
     prev_ending: str = "",
     compact: bool = False,
+    research_summary: str = "",
+    past_performance_hint: str = "",
 ) -> str:
     """
     Build the Gemini prompt for one documentary chunk.
     chapter_num / total_chapters: used when chunked (0 = single call = no chapter label).
     prev_ending: last ~200 chars of previous chunk's voiceover for continuity.
+    research_summary: optional facts from the research node to ground the script.
+    past_performance_hint: optional channel analytics insights to steer hook/angle.
     """
     lang_display, script_rule = _lang_display_and_script(lang)
     voiceover_plain = _voiceover_plain_format_rules()
     hindi_style = _hindi_cinematic_monologue_block(lang)
     youtube_meta_rules = _youtube_metadata_rules(lang, lang_display)
+    # Only the first chunk (or single-call) gets the heavy research block, to avoid
+    # repeating the same facts in every chapter of a long video.
+    research_block = _research_facts_block(research_summary) if chapter_num <= 1 else ""
+    performance_block = _performance_hint_block(past_performance_hint) if chapter_num <= 1 else ""
     _min = target_duration // 60
     _sec = target_duration % 60
     duration_label = (f"{_min} min" if not _sec else f"{_min}m {_sec}s")
@@ -857,6 +956,10 @@ Topic: "{topic}"
 Language: {lang_display}. voiceover in {lang_display}; video_query in English.
 Segments: exactly {num_segments}. Total voiceover ~{target_words} words (~{per_seg_words}/segment).
 {tone_line}
+{research_block}{performance_block}
+RETENTION: segment 1 voiceover MUST open with a curiosity-gap hook (no generic intro),
+keep an open loop running, and the LAST segment must pay it off + end with a CTA that asks
+a question to drive comments. Use the concrete facts above; vary sentence length.
 
 Schema:
 {{
@@ -911,7 +1014,7 @@ Every sentence of narration, every video query, the title, and all metadata
 MUST be directly and specifically about: "{topic}".
 Do NOT drift to generic facts, unrelated topics, or padding.
 ════════════════════════════════════════════════════════
-{_brief}{_chapter_block}
+{research_block}{performance_block}{_brief}{_chapter_block}
 LANGUAGE RULES:
 - "voiceover" fields MUST be in {lang_display}. {script_rule}
 - "video_query" fields MUST be in English (for YouTube search).
@@ -998,11 +1101,15 @@ def _generate_documentary_chunked(
     provider: str,
     tone_hint: str,
     style_hint: str,
+    research_summary: str = "",
+    past_performance_hint: str = "",
 ) -> dict:
     """
     For long videos (> _DOC_CHUNK_MAX_S), split into N chunks of ≤12 min each,
     call the AI for every chunk independently, then stitch the segments together.
     This guarantees word-count compliance for 40–120 min videos.
+    research_summary: optional facts from the research node (added to the first chunk only).
+    past_performance_hint: optional channel analytics insights (added to the first chunk only).
     """
     n_chunks = math.ceil(target_duration / _DOC_CHUNK_MAX_S)
     # Distribute duration evenly; last chunk gets the remainder
@@ -1039,6 +1146,8 @@ def _generate_documentary_chunked(
             tone_hint=tone_hint, style_hint=style_hint,
             chapter_num=chunk_num, total_chapters=n_chunks,
             prev_ending=prev_ending,
+            research_summary=research_summary,
+            past_performance_hint=past_performance_hint,
         )
 
         if provider == "openai":
@@ -1063,6 +1172,9 @@ def _generate_documentary_chunked(
         if segs:
             prev_ending = segs[-1].get("voiceover", "")[-300:]
 
+    # Stitch every chunk's narration into the full voiceover text.
+    full_voiceover = " ".join(s.get("voiceover", "") for s in all_segments).strip()
+
     log.info(
         "Chunked script stitched: %s total segments, ~%s words",
         len(all_segments), len(full_voiceover.split()),
@@ -1082,11 +1194,15 @@ def generate_documentary_script(
     target_duration: int = 180,
     script_config: dict | None = None,
     n_segments: int = 0,
+    research_summary: str = "",
+    past_performance_hint: str = "",
 ) -> dict:
     """
     Generate a documentary script (narration + footage queries per segment).
     Videos longer than _DOC_CHUNK_MAX_S (12 min) are generated in chunks to
     guarantee full word-count coverage for 40–120 min targets.
+    research_summary: optional facts from the research node to ground the script.
+    past_performance_hint: optional channel analytics insights to steer hook/angle.
     """
     cfg = script_config or {}
     language = (lang or "hi").lower().strip()
@@ -1107,6 +1223,8 @@ def generate_documentary_script(
         return _generate_documentary_chunked(
             topic, language, target_duration, num_segments,
             cfg, provider, tone_hint, style_hint,
+            research_summary=research_summary,
+            past_performance_hint=past_performance_hint,
         )
 
     # ── Short/medium videos: single call ─────────────────────────────────────
@@ -1115,6 +1233,8 @@ def generate_documentary_script(
         topic, language, target_duration, num_segments,
         tone_hint=tone_hint, style_hint=style_hint,
         compact=use_compact,
+        research_summary=research_summary,
+        past_performance_hint=past_performance_hint,
     )
 
     if provider == "openai":

@@ -1,7 +1,6 @@
 <div align="center">
 
-
-# Ghost Creator AI v4.3.0
+# Ghost Creator AI v4.4.0
 
 ### Stateful Agentic Documentary Pipeline — Electron + React GUI
 ### by [HunterIsLive](https://github.com/HunterisLive-1)
@@ -9,14 +8,16 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python&logoColor=white)](https://python.org)
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![Electron](https://img.shields.io/badge/GUI-Electron%20%2B%20React-47848F?logo=electron&logoColor=white)](https://www.electronjs.org)
+[![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-1C3C3C)](https://langchain-ai.github.io/langgraph/)
 [![Gemini](https://img.shields.io/badge/Google-Gemini-4285F4?logo=google&logoColor=white)](https://ai.google.dev)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-Video%20Assembly-green?logo=ffmpeg&logoColor=white)](https://ffmpeg.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6?logo=windows)](https://microsoft.com)
 
-> **Research → Script → Critic → Review → Voice → Footage → Assembly → Upload.**
-> Stateful LangGraph orchestration with self-healing, SQLite checkpoint database, and progress fallback.
-> Free, open source (MIT). Hindi and 8+ regional languages supported. No license key required.
+> **Research → Script → Critic → Review → Voice + Footage → SEO → Edit → Assemble → Upload.**
+> A stateful **LangGraph** pipeline with self-healing error recovery and SQLite checkpoint resuming,
+> wrapped in a **Cyber-Teal glass** Electron/React desktop app with a built-in **pro NLE timeline editor**.
+> Free and open source (MIT). Hindi + 8 regional languages. No license key required.
 
 </div>
 
@@ -25,19 +26,21 @@
 ## Table of Contents
 
 - [What It Does](#what-it-does)
-- [Agentic Architecture (LangGraph)](#agentic-architecture-langgraph)
+- [Architecture: Two Processes, One Machine](#architecture-two-processes-one-machine)
+- [The LangGraph Pipeline](#the-langgraph-pipeline)
 - [Resuming & SQLite Checkpoints](#resuming--sqlite-checkpoints)
 - [Error Recovery & Self-Healing](#error-recovery--self-healing)
-- [HTTP Progress Polling Fallback](#http-progress-polling-fallback)
+- [Progress: WebSocket with HTTP-Polling Fallback](#progress-websocket-with-http-polling-fallback)
 - [Prerequisites](#prerequisites)
 - [Installation](#installation)
 - [Launching the App](#launching-the-app)
 - [GUI User Guide](#gui-user-guide)
-- [Configuration Reference](#configuration-reference)
+- [The Ghost Editor (Pro NLE)](#the-ghost-editor-pro-nle)
+- [Configuration](#configuration)
 - [TTS Backends](#tts-backends)
 - [Footage Sources](#footage-sources)
+- [Languages](#languages)
 - [CLI Reference](#cli-reference)
-- [Building a Release](#building-a-release)
 - [Project Structure](#project-structure)
 - [Troubleshooting](#troubleshooting)
 - [License](#license)
@@ -46,208 +49,231 @@
 
 ## What It Does
 
-Ghost Creator AI automates **documentary-style short and long videos** from a simple topic through a stateful agentic pipeline:
+Ghost Creator AI turns a single **topic** into a finished **documentary-style short or long video** — research, narration, voiceover, footage, subtitles, assembly, and optional YouTube upload — through a stateful agentic graph.
 
 | Step | Node | What happens |
 |------|------|--------------|
-| **1. Research** | `research_node` | Discovers trending news/feed topics, or queries Tavily to gather facts |
-| **2. Script** | `script_node` | Drafts a natural TTS script, B-Roll prompts, title, and metadata |
-| **3. Critic** | `script_critic_node` | Analyzes script hook, retention, and tone. Flags `needs_work` if score < threshold |
-| **4. Review** | `human_review_node` | Pauses for human editing and approval (optional) |
-| **5. Voice** | `voiceover_worker_node` | Synthesizes voiceover narration using OmniVoice (local), Edge, or ElevenLabs |
-| **6. Image/Footage** | `image_worker_node` / `clip_prep` | Fetches stock footage from Pexels, falls back to yt-dlp, or generates AI images |
-| **7. Assembly** | `assemble_node` | Concat clips and muxes with voiceover and background music via FFmpeg |
-| **8. Upload** | `upload_node` | Logs into YouTube Studio via Playwright using a saved Chrome profile |
+| **1. Research** | `research_node` | Gathers facts / trending angles for the topic |
+| **2. Script** | `script_node` | Drafts a natural TTS narration, B-roll prompts, title & metadata |
+| **3. Critic** | `script_critic_node` | Scores hook / pacing / retention; loops back to rewrite if below threshold |
+| **4. Review** | `human_review_node` | **Interrupt** — pauses for you to edit & approve the script (optional) |
+| **5a. Voice** | `voiceover_worker` | Synthesizes narration (OmniVoice / Edge / ElevenLabs) — *runs in parallel* |
+| **5b. Footage** | `image_worker` / `clip_prep` | Fetches stock video, AI video, or AI image slides — *runs in parallel* |
+| **6. SEO** | `seo_node` | Builds the YouTube title, description & tags |
+| **7. Edit** | `editor_prep_node` | **Interrupt** — opens the Ghost Editor timeline (optional) |
+| **8. Assemble** | `assemble_node` | Concats clips, muxes voiceover + music, burns subtitles via FFmpeg |
+| **9. Upload** | `upload_node` | Logs into YouTube Studio via Playwright using a saved Chrome profile |
 
 ```mermaid
 flowchart TD
-    START --> Research[Research Node]
-    Research --> check1{Research Error?}
-    check1 -->|Yes| Recovery1[Error Recovery]
-    check1 -->|No| Script[Script Node]
-    
-    Script --> check2{Script Error?}
-    check2 -->|Yes| Recovery2[Error Recovery]
-    check2 -->|No| Critic[Script Critic Node]
-    
-    Critic --> check3{Critic Error / Reject?}
-    check3 -->|Yes| Recovery3[Error Recovery]
-    check3 -->|No| Review[Human Review Node]
-    
-    Review --> Voice[Voiceover Worker]
-    Voice --> Footage[Image/Footage Worker]
-    Footage --> SEO[SEO Metadata Node]
-    SEO --> Assemble[Assemble Node]
-    Assemble --> Upload[Upload Node]
+    START --> Research[research_node]
+    Research --> c1{error?}
+    c1 -->|yes| R[error_recovery_node]
+    c1 -->|no| Script[script_node]
+    Script --> c2{error?}
+    c2 -->|yes| R
+    c2 -->|no| Critic[script_critic_node]
+    Critic -->|needs_work| Script
+    Critic -->|ok| Review[[human_review · interrupt]]
+    Review --> Spawn{{parallel_spawn}}
+    Spawn --> Voice[voiceover_worker]
+    Spawn --> Image[image_worker]
+    Voice --> SEO[seo_node]
+    Image --> SEO
+    SEO --> EditPrep[[editor_prep · interrupt]]
+    EditPrep --> Assemble[assemble_node]
+    Assemble --> Upload[upload_node]
     Upload --> END
+    R -.retry / fallback / skip / abort.-> Spawn
 ```
 
-**Modes:**
-* **SHORT** — 30–60 seconds, vertical 9:16 (default).
-* **LONG** — 3 minutes up to 2 hours, horizontal 16:9, with automated subtitle burn-in.
+**Modes**
+* **SHORT** — 30–60 s, vertical **9:16** (default).
+* **LONG** — minutes to hours, horizontal **16:9**, with automated subtitle burn-in.
 
 ---
 
-## Agentic Architecture (LangGraph)
+## Architecture: Two Processes, One Machine
 
-The backend has transitioned from a sequential script model to a **stateful graph network** powered by **LangGraph**. The app now operates with a clear boundary between the Electron front-end shell and the background Python service:
+The Electron main process spawns the Python API as a child process and talks to it over HTTP/WebSocket on `127.0.0.1:8766`.
 
-* **Stateful Graph state**: Every node accepts and yields a shared dictionary state containing the script draft, generated audio paths, downloaded clips, compile paths, and error lists.
-* **Intelligent Routing**: Conditional edges route execution dynamically. If a node fails, it redirects to the `error_recovery_node` instead of immediately crashing.
-* **Separation of Concerns**: Nodes operate asynchronously and report progress to a central event broadcaster.
+* **`electron/python-bridge.ts`** resolves which Python to run, in order: `venv` (dev) → packaged `GhostCreatorAPI.exe` → system `python`. It health-checks `/health` and **reuses an already-running server**, so a manually started `python -m api.server` is adopted by the GUI.
+* **`api/server.py`** is the FastAPI app. Its lifespan eagerly compiles the LangGraph pipeline, bootstraps FFmpeg, and binds the progress broadcaster. Routers live in `api/routes/` (`pipeline`, `config`, `history`, `upload`, `workshop`, `system`, `docs`, `misc`).
+* **`src/`** is the Vite/React UI. Tabs in `src/tabs/` map to the GUI sections (Documentary, Editor, History, Direct Upload, Settings).
+
+---
+
+## The LangGraph Pipeline
+
+`graph/pipeline.py` wires all nodes and compiles the graph with a **`SqliteSaver`** checkpointer. The shared state is a `TypedDict` in `graph/state.py`; nodes live in `graph/nodes/`.
+
+* **Parallel workers** — after review, `voiceover_worker` and `image_worker` fan out from a `parallel_spawn` node and run concurrently, then join at `seo_node`.
+* **Interrupts** — the graph compiles with `interrupt_before=["human_review"]`. Both **Human Review** and the **Ghost Editor** (`editor_prep`) are interrupts: `graph.invoke()` returns early and the run stays paused in SQLite until resumed.
+* **Error routing keys on `last_failed_node`** (not the accumulating `errors` list). Each node sets `last_failed_node` to its name on failure and `""` on success; the `check_*_error` routers and `error_recovery_node` read that field.
+* **Runs are keyed by `thread_id = "run_<run_id>"`.** Resuming, retrying, and editor edits all mutate the same checkpoint thread.
 
 ---
 
 ## Resuming & SQLite Checkpoints
 
-By compiling our graph with an **SQLite Checkpointer** (`SqliteSaver`), all runs are tracked statefully in the database:
-* **Database Path**: `ghost_runs.db` (created automatically in the project folder).
-* **Checkpoint Resuming**: The graph saves state snapshots before and after every node. If a run is interrupted (e.g. system crash, manual shutdown, or human review pause), it resumes precisely from the last successful node using its `thread_id` (e.g. `run_{run_id}_{uuid}`).
-* **Persistent States**: Re-triggering retries or editing in the review modal updates the state directly on the SQLite checkpointer and continues.
+By compiling the graph with an SQLite checkpointer, every run is tracked statefully:
+* **Database**: `ghost_runs.db` (+ `-shm` / `-wal`), created automatically. In dev it sits in the project root; when packaged it lives under `%LOCALAPPDATA%\GhostCreatorAI\`.
+* **Checkpoint resuming**: state snapshots are saved around every node. If a run is interrupted (crash, shutdown, or a review/editor pause), it resumes from the last successful node via its `thread_id`.
+* **Persistent edits**: retries and review-modal edits write directly onto the checkpoint and continue.
 
 ---
 
 ## Error Recovery & Self-Healing
 
-The pipeline is equipped with agentic error recovery features to maintain uptime:
-* **Script Critic**: Runs scripts through an LLM evaluation checklist (Hook, Emotional Hook, Pacing, Retention). If the critic yields a score below the auto-approve threshold, it routes back to regenerate the script with feedback.
-* **Self-Healing Node**: If a network request, API limit, or generation fails, the graph routes to `error_recovery_node`. It inspects `last_failed_node` and its error trace to make a decision:
-  1. **Retry**: Attempt the same node again (up to max attempts).
-  2. **Fallback**: Swap providers (e.g., fall back to Stock footage if AI image generation fails).
-  3. **Skip**: Skip non-critical nodes (e.g. bypass SEO optimization or YouTube upload if they fail).
+* **Script Critic** runs the draft through an LLM checklist (hook, emotional pull, pacing, retention). Below the auto-approve threshold it routes back to regenerate with feedback.
+* **`error_recovery_node`** inspects `last_failed_node` and its trace, then picks an action that `route_error_recovery` maps back into the graph:
+  1. **Retry** — re-run the same node (up to max attempts). Retrying a parallel worker routes through `parallel_spawn`.
+  2. **Fallback** — swap providers (e.g. AI images → stock footage).
+  3. **Skip** — bypass non-critical nodes (e.g. SEO or upload).
+  4. **Abort** — stop cleanly when unrecoverable.
 
 ---
 
-## HTTP Progress Polling Fallback
+## Progress: WebSocket with HTTP-Polling Fallback
 
-To bypass Windows-specific WebSocket connectivity issues (where `localhost` resolves to IPv6 `::1` while uvicorn binds to IPv4 `127.0.0.1`), the app implements a robust dual-channel pipeline updater:
-* **Monotonic Sequence Buffer**: The backend's `ProgressBroadcaster` maintains a thread-safe sliding history of events with sequence IDs (`_seq`).
-* **Active Polling Fallback**: The React hook `usePipelineWebSocket` monitors the WebSocket connection. If it disconnects or fails to establish, the hook seamlessly falls back to polling `/api/pipeline/progress?after=N`.
-* **State Deduplication**: The sequence numbers ensure messages are never duplicated, regardless of which network interface delivers them.
+On Windows, `localhost` may resolve to IPv6 `::1` while uvicorn binds IPv4 `127.0.0.1`, which can break WebSockets. The updater is dual-channel:
+* **Monotonic sequence buffer** — `api/services/progress_broadcaster.py` keeps a sequence-numbered (`_seq`) sliding history of events.
+* **Polling fallback** — `src/hooks/usePipelineWebSocket.ts` uses the WS feed but falls back to polling `/api/pipeline/progress?after=N` if the socket drops.
+* **Dedup** — sequence numbers dedupe across both channels, so events are never doubled.
 
 ---
 
 ## Prerequisites
 
-### Required
-* **Python 3.10 – 3.12** (Windows installer will run within a packaged environment).
-* **Node.js 18+** (for dev/build setup).
-* **Google Chrome** (required for automated YouTube upload).
-* **FFmpeg** (Cached in `%LOCALAPPDATA%/GhostCreatorAI/ffmpeg/` automatically on packaged launch).
-* **Gemini API key** (Get free key: [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey)).
+* **Python 3.10 – 3.12**
+* **Node.js 18+**
+* **Google Chrome** (for automated YouTube upload)
+* **FFmpeg** — auto-downloaded into `%LOCALAPPDATA%\GhostCreatorAI\ffmpeg\` on first launch; never assumed on `PATH`.
+* **Gemini API key** — free at [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey)
+* *(optional)* **Pexels API key** for stock footage.
 
 ---
 
 ## Installation
 
-### Dev Setup
-1. **Clone the repository**:
-   ```powershell
-   git clone https://github.com/HunterisLive-1/ghost-creator.git
-   cd ghost-creator
-   ```
-2. **Run the installer script**:
-   Double click `setup.bat` (Run as Administrator recommended for Long Path support). It will configure the virtual environment, install requirements, and set up npm modules.
+```powershell
+git clone https://github.com/HunterisLive-1/ghost-creator.git
+cd ghost-creator
+setup.bat        :: creates venv, installs Python requirements, runs npm install
+```
+
+> Run `setup.bat` as Administrator if you want Windows Long-Path support.
 
 ---
 
 ## Launching the App
 
-1. **Activate Virtual Environment**:
-   ```powershell
-   call venv\Scripts\activate.bat
-   ```
-2. **Launch Developer GUI**:
-   ```powershell
-   npm run electron:dev
-   ```
-3. **Launch CLI Mode (Unattended)**:
-   ```powershell
-   python main.py --topic "OpenAI reasoning models" --upload
-   ```
+```powershell
+:: 1) Dev GUI (Electron + React + auto-started Python API)
+npm run electron:dev          :: or: run.bat
+
+:: 2) Python API alone (debug the backend / missing-lib errors)
+python -m api.server          :: serves 127.0.0.1:8766 (override with GHOST_API_PORT)
+
+:: 3) Frontend only (Vite dev server, no Electron)
+npm run dev
+```
 
 ---
 
 ## GUI User Guide
 
 ### 1. Documentary Tab
-The command center for generating videos. Choose your mode (Short vs Long), input a topic, choose language, audio engine, and hit **ROLL FILM**.
+The command center. Pick the mode (Short / Long), enter a topic, choose language and audio engine, then hit **ROLL FILM**.
+* **Review Modal** — opens when the script is ready; edit narration lines and clip queries, then **Approve** to resume the graph.
+* **Cinema Terminal** — live node updates over WS/HTTP polling.
 
-* **Review Modal**: Appears when the script is generated. You can modify narration lines, adjust video clip queries, and click **Approve** to resume the graph.
-* **Cinema Terminal**: Displays real-time updates from nodes via WS/HTTP polling.
+### 2. Editor Tab
+The **Ghost Editor** — a full timeline NLE for re-cutting any completed run. See the next section.
 
-### 2. Upload Tab
-Provides direct, stand-alone video upload capabilities. Fill in metadata (or let Gemini **AI Fill** it based on file name) and launch.
+### 3. History Tab
+Lists recent runs. Re-open output folders or **Re-render** a project from its stored `documentary_editor.json`.
 
-### 3. Settings Tab
-Allows configuration of keys, model choices (Gemini vs local Ollama), watermark overlays, and active YouTube profiles.
+### 4. Direct Upload Tab
+Stand-alone uploads: pick a file, fill metadata (or let Gemini **AI Fill** from the filename), and publish.
 
-### 4. History Tab
-Displays the last 10 runs. Allows re-opening folders or using **Re-render** to rebuild projects from the stored `documentary_editor.json`.
+### 5. Settings Tab
+API keys, model choices (Gemini / local Ollama), TTS backend, footage source, watermark/logo, subtitle defaults, and the active YouTube Chrome profile.
 
 ---
 
-## Configuration Reference
+## The Ghost Editor (Pro NLE)
 
-Settings are stored in `config.json` (development) or `%LOCALAPPDATA%\GhostCreatorAI\config.json` (installed app).
+A timeline editor built into the Editor Tab for fine-cutting a finished run before (re-)export — no external tools required.
 
-| Config Key | Default | Description |
+* **Multi-track timeline** — video, overlay, audio, music, and subtitle tracks with drag, trim, snap, zoom, and undo/redo.
+* **Transitions & effects** — cross-dissolve, fades, wipes, slides, zoom, plus looks like B&W, Sepia, Cinematic Grain, Vignette, VHS, and more.
+* **Color grade & speed** — per-clip brightness/contrast/saturation/gamma and slow-mo / fast-motion retiming.
+* **Keyframes** — animate overlay position/scale/opacity/rotation over time.
+* **WYSIWYG preview** — a live canvas that mirrors the FFmpeg output, with drag-to-move / drag-to-resize overlays.
+* **Audio** — multi-track audio + music preview, per-item volume, NCS search or local music import.
+* **Subtitles, true WYSIWYG** — the size, colour, and on-screen **position** you set for a subtitle on the timeline are burned into the exported video exactly as shown in the preview.
+
+Export re-assembles the run via FFmpeg and updates the run's `history_entry.json` so the new cut becomes the active video.
+
+---
+
+## Configuration
+
+There are two config layers — don't confuse them:
+
+* **`config.py`** — module-level constants and path resolution: `APP_VERSION`, video dimensions, FFmpeg discovery, the logger factory, and frozen-vs-dev path redirection.
+* **`core/config_manager.py`** — the runtime settings store (`from core.config_manager import config`). A singleton over `config.json` with **dot-notation** access: `config.get("tts.backend")`, `config.set("pipeline.upload_enabled", True)`. `DEFAULT_CONFIG` is the source of truth; new defaults auto-merge into an existing `config.json`, and a human-editable `.env.local` mirror is synced from it.
+
+**Frozen vs. dev paths** — when packaged the app can't write beside the EXE, so `config.json`, `output/`, `temp/`, the FFmpeg cache, and `ghost_runs.db` are redirected to `%LOCALAPPDATA%\GhostCreatorAI\`.
+
+| Common key | Default | Description |
 |------------|---------|-------------|
 | `api_keys.gemini` | `""` | Google Gemini key |
-| `api_keys.pexels` | `""` | Pexels API key (stock footage) |
+| `api_keys.pexels` | `""` | Pexels key (stock footage) |
 | `tts.backend` | `"omnivoice"` | `omnivoice` \| `edge_tts` \| `elevenlabs` |
 | `script_provider` | `"gemini"` | `gemini` \| `ollama` |
-| `pipeline.language` | `"hi"` | Language code for voice and script |
-| `pipeline.error_recovery_enabled` | `true` | Enables LangGraph self-healing routing |
-| `documentary.playback_speed` | `1.0` | Target assembly speed (adjust in editor) |
+| `pipeline.language` | `"hi"` | Voice / script language code |
+| `documentary.footage_source` | `"stock"` | `stock` \| `meta_ai` \| `grok` \| `ai_images` |
+| `documentary.burn_subtitles` | `false` | Burn subtitles into the video |
+| `pipeline.error_recovery_enabled` | `true` | LangGraph self-healing routing |
 
 ---
 
 ## TTS Backends
 
-1. **OmniVoice (Default)**: Premium local voice cloning. Set path to `run.bat` in settings, and place a reference clip as `my_voice_reference.wav` in the project root.
-2. **Edge TTS**: Easiest zero-configuration backend. High-quality Microsoft neural voices.
-3. **ElevenLabs**: Premium cloud generation. Requires API key in settings.
+1. **OmniVoice (default)** — local voice cloning via a separate external server (`tts.omnivoice_url`); clones from `my_voice_reference.wav`. *(Intentionally not in `requirements.txt` — only the HTTP client lives here.)*
+2. **Edge TTS** — zero-config Microsoft neural voices.
+3. **ElevenLabs** — premium cloud TTS (API key required).
 
 ---
 
 ## Footage Sources
 
-Video footage mode pulls real video files:
-* **Pexels API**: Direct high-quality stock downloads (free key recommended).
-* **yt-dlp**: Automated B-Roll search on YouTube. Trims clip intervals to fit narration sections.
-* **Gemini Imagen**: (Fallback) Generates image slides if video mode is disabled.
+Selected by `documentary.footage_source`:
+* **`stock`** — Pexels API downloads, with **yt-dlp** B-roll search as a complement.
+* **`meta_ai`** — AI-generated video via Meta AI.
+* **`grok`** — AI-generated video via Grok Imagine.
+* **`ai_images`** — Gemini **Imagen** still slides (Ken-Burns style).
+
+Image prompts are always generated in English regardless of narration language.
+
+---
+
+## Languages
+
+First-class voice + script languages: `hi` (Hindi), `hinglish`, `en`, `mr` (Marathi), `bn` (Bengali), `gu` (Gujarati), `ta` (Tamil), `te` (Telugu), `or` (Odia). Indic number/text normalization is handled before TTS.
 
 ---
 
 ## CLI Reference
 
-Run `main.py` directly for automated, headless execution:
+Headless execution (review/editor interrupts are forced off):
+
 ```powershell
-python main.py --topic "Geopolitics" --upload
-python main.py --from-video --video-file "C:\videos\film.mp4"
+python main.py --topic "OpenAI reasoning models" --upload
+python main.py --from-video --video-file "output\film.mp4"
 ```
-
----
-
-## Building a Release
-
-If you want to package the app into a standalone installer:
-
-1. **Compile API binary**:
-   ```powershell
-   build-api.bat
-   ```
-   Uses `GhostCreatorAPI.spec` to package Python, LangGraph, and libraries into a windowless sidecar inside `dist-api/GhostCreatorAPI/`.
-
-2. **Package Electron project**:
-   ```powershell
-   build-electron.bat
-   ```
-   Bundles Vite frontend and packages the app using `electron-builder` to the `release/` directory.
-
-3. **Inno Setup Installer**:
-   Open `installer_v4.iss` in the Inno Setup Compiler. Compiles the full installer EXE including the Electron binaries and Python API sidecar.
 
 ---
 
@@ -255,38 +281,43 @@ If you want to package the app into a standalone installer:
 
 ```
 ghost-creator/
-├── electron/                 # Electron main process + Python bridge
-├── src/                      # React UI (Vite)
-├── api/                      # FastAPI REST + WS controllers
-├── graph/                    # Stateful LangGraph definition
-│   ├── nodes/                # Node handlers (research, voice, assemble)
-│   ├── pipeline.py           # Graph compiler with SQLiteSaver
-│   └── state.py              # State schema
-├── core/                     # Configuration and FFmpeg bootstrap
-├── modules/                  # Lower-level modules (research, assembler)
-├── backends/                 # TTS and Image generation plugins
-├── main.py                   # CLI entry point
-├── build-api.bat             # Compiles Python API with PyInstaller
-├── build-electron.bat        # Compiles Electron/React dist files
-└── installer_v4.iss          # Inno Setup installation compiler script
+├── electron/        # Electron main process + Python bridge
+├── src/             # React UI (Vite)
+│   ├── tabs/        # Documentary, Editor, History, DirectUpload, Settings
+│   ├── editor/      # Ghost Editor timeline NLE
+│   └── hooks/       # usePipelineWebSocket (WS + polling)
+├── api/             # FastAPI app
+│   ├── routes/      # pipeline, config, history, upload, workshop, system, docs, misc
+│   └── services/    # progress broadcaster, editor renderer, re-render
+├── graph/           # Stateful LangGraph pipeline
+│   ├── nodes/       # research, script, critic, review, voice, image, seo, editor_prep, assemble, upload, error_recovery
+│   ├── pipeline.py  # graph compiler with SqliteSaver
+│   └── state.py     # shared state schema
+├── core/            # config_manager, pipeline_runner, ffmpeg bootstrap, clip_manager
+├── modules/         # researcher, scripter, documentary_assembler, uploader, thumbnail_maker, …
+├── backends/        # pluggable TTS + image backends
+├── config.py        # constants + path resolution (APP_VERSION)
+└── main.py          # CLI entry point
 ```
 
 ---
 
 ## Troubleshooting
 
-### App Stuck at "Initializing Neural Interface..."
-1. Check if another process is holding port **8766**.
-2. Run `python -m api.server` manually and check for any missing libraries.
+**App stuck at "Initializing Neural Interface…"**
+Port **8766** is the usual culprit. `api/server.py` distinguishes "already healthy" (reused) from "port taken but dead" — free the port or run `python -m api.server` manually to see the real error.
 
-### FFmpeg Errors
-Run `ensure_ffmpeg.ps1` in PowerShell to download and register FFmpeg to your path, or let the app download it automatically on launch.
+**FFmpeg errors**
+The packaged app downloads FFmpeg on first launch. To do it by hand, run `ensure_ffmpeg.ps1`. The app always resolves FFmpeg via `config.get_ffmpeg_executable()` (user cache → beside-EXE → PATH).
+
+**Subtitles look wrong in the export**
+In the Ghost Editor, size/colour/position from the subtitle track are burned in as previewed. Make sure burn-subtitles is enabled and you exported after your edits.
 
 ---
 
 ## License
 
-MIT License. Free to use, modify, and distribute. Stay Ghost. Stay Consistent.
+MIT License — free to use, modify, and distribute. Stay Ghost. Stay Consistent.
 
 ---
 

@@ -34,6 +34,9 @@ export interface EditorJson {
   tracks?: EditorTrack[];
   items?: EditorTimelineItem[];
   timeline_settings?: EditorTimelineSettings;
+  /** Preview canvas size (CSS px) at export time — lets the renderer scale
+   *  authored subtitle/text font sizes to the output resolution (WYSIWYG). */
+  preview?: { width: number; height: number };
 }
 
 export interface ClipAsset {

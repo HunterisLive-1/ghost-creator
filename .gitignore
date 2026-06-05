@@ -72,9 +72,21 @@ ghost_editor/
 .vscode/
 .idea/
 *.code-workspace
-installer_v4.iss 
+
 # ── OS ───────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# ── Local-only: runtime DB, build/release tooling & tests ────
+# (kept out of the public repo — maintained locally)
+ghost_runs.db
+ghost_runs.db-shm
+ghost_runs.db-wal
+GhostCreatorAPI.spec
+installer_v4.iss
+build_api.py
+build-api.bat
+build-electron.bat
+tests/
 

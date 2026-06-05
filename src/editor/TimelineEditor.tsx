@@ -43,7 +43,7 @@ interface Props {
   stockClips: ClipAsset[];
   onEditorDataChange: (data: EditorJson) => void;
   onSave: () => void;
-  onExport: () => void;
+  onExport: (project?: EditorJson) => void;
   onBack: () => void;
   saving: boolean;
   rerendering: boolean;
@@ -281,6 +281,15 @@ export function TimelineEditor({
     setHistoryLen(historyRef.current.length);
     setRedoLen(redoRef.current.length);
     onEditorDataChange(next);
+  };
+
+  const handleExportClick = () => {
+    // Capture the preview canvas size so the renderer can scale authored subtitle/text
+    // font sizes (which are in preview px) up to the output resolution → true WYSIWYG.
+    const rect = previewWrapRef.current?.getBoundingClientRect();
+    const preview =
+      rect && rect.height > 10 ? { width: Math.round(rect.width), height: Math.round(rect.height) } : undefined;
+    onExport(preview ? { ...project, preview } : project);
   };
 
   const handleTimelineChange = (rows: TimelineRow[]) => {
@@ -684,7 +693,7 @@ export function TimelineEditor({
           <button type="button" style={styles.toolBtn} onClick={undo} disabled={!historyLen}>Undo</button>
           <button type="button" style={styles.toolBtn} onClick={redo} disabled={!redoLen}>Redo</button>
           <button type="button" style={styles.saveBtn} onClick={onSave} disabled={saving || rerendering}>{saving ? "Saving..." : "Save"}</button>
-          <button type="button" style={styles.exportBtn} onClick={onExport} disabled={saving || rerendering}>{rerendering ? "Exporting..." : "Export"}</button>
+          <button type="button" style={styles.exportBtn} onClick={handleExportClick} disabled={saving || rerendering}>{rerendering ? "Exporting..." : "Export"}</button>
         </div>
       </header>
 

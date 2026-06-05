@@ -41,14 +41,31 @@ def research_node(state: GhostCreatorState) -> dict:
             "last_failed_node": ""
         }
 
-    emit_progress(1, "🔍 Researching trending topic ...", "INFO", run_id)
     topic_hint = state.get("topic") or ""
+    user_provided = bool(topic_hint.strip())
+    if user_provided:
+        emit_progress(1, f"🔍 Researching topic: {topic_hint} ...", "INFO", run_id)
+    else:
+        emit_progress(1, "🔍 Discovering a trending topic ...", "INFO", run_id)
     from graph.tools.analytics_tool import get_performance_hint
     past_performance_hint = get_performance_hint() or state.get("past_performance_hint") or "No prior data."
 
     # Emergency fallback function
     def emergency_fallback(exc_msg: str) -> dict:
         log.warning(f"Research node agent failed ({exc_msg}). Falling back to simple research.")
+        # When the user supplied a topic, NEVER replace it with a trending topic —
+        # the video must stay on the topic they asked for. Proceed with a minimal brief.
+        if user_provided:
+            emit_progress(1, f"🔄 Research unavailable → using user topic: {topic_hint}", "WARNING", run_id)
+            return {
+                "topic": topic_hint,
+                "research_summary": f"Topic provided by user: {topic_hint}. (Web research unavailable.)",
+                "trending_score": 0.7,
+                "research_sources": ["user_provided"],
+                "past_performance_hint": past_performance_hint,
+                "errors": [],
+                "last_failed_node": ""
+            }
         fallback_topic = find_trending_topic()
         emit_progress(1, f"🔄 Research fallback → {fallback_topic}", "WARNING", run_id)
         # NOTE: Do NOT return 'errors' here — the fallback succeeded in finding a topic.
@@ -142,25 +159,47 @@ def research_node(state: GhostCreatorState) -> dict:
 
         log.info("Research tools available: %s", ", ".join(tool_names) or "none")
 
-        # System prompt setup
-        topic_str = topic_hint if topic_hint.strip() else "latest trending AI news"
-        system_prompt = (
-            "You are a YouTube content research agent for Ghost Creator AI.\n"
-            "Your goal: find the MOST viral, emotionally triggering AI/tech topic right now.\n\n"
-            "Research strategy:\n"
-            f"1. FIRST call tavily_search (if available) for live web results about \"{topic_str}\".\n"
-            "2. If Tavily is unavailable, use pytrends_search for search spikes.\n"
-            "3. Cross-check with rss_headlines.\n"
-            f"4. Consider past performance: {past_performance_hint}\n\n"
-            "Output a JSON with:\n"
-            "{{\n"
-            "  \"chosen_topic\": \"<one clear topic title>\",\n"
-            "  \"research_summary\": \"<3 paragraphs: what it is, why it's viral, key facts>\",\n"
-            "  \"trending_score\": <0.0 to 1.0>,\n"
-            "  \"sources\": [\"<source1>\", \"<source2>\"]\n"
-            "}}\n"
-            "Respond ONLY with this JSON. No markdown fences, no ```json or ``` blocks."
-        )
+        # System prompt setup — branch on whether the user gave us a topic.
+        if user_provided:
+            # Path A: research the EXACT topic the user asked for. Never replace it.
+            system_prompt = (
+                "You are a YouTube content research agent for Ghost Creator AI.\n"
+                f"The user has chosen this exact topic: \"{topic_hint}\".\n"
+                "Your job is to RESEARCH this topic and return a factual brief — "
+                "do NOT change the topic or suggest a different one.\n\n"
+                "Research strategy:\n"
+                f"1. FIRST call tavily_search (if available) for live web facts about \"{topic_hint}\".\n"
+                "2. If Tavily is unavailable, use pytrends_search and rss_headlines for context.\n"
+                f"3. Consider past performance for framing: {past_performance_hint}\n\n"
+                "Output a JSON with:\n"
+                "{{\n"
+                f"  \"chosen_topic\": \"{topic_hint}\",  // MUST stay exactly this\n"
+                "  \"research_summary\": \"<3 paragraphs of CONCRETE facts about this topic: "
+                "key names, dates, numbers, events, and why it matters/why it's interesting>\",\n"
+                "  \"trending_score\": <0.0 to 1.0>,\n"
+                "  \"sources\": [\"<source1>\", \"<source2>\"]\n"
+                "}}\n"
+                "Respond ONLY with this JSON. No markdown fences, no ```json or ``` blocks."
+            )
+        else:
+            # Path B: no topic given (auto-topic mode) — discover a trending one.
+            system_prompt = (
+                "You are a YouTube content research agent for Ghost Creator AI.\n"
+                "Your goal: find the MOST viral, emotionally triggering AI/tech topic right now.\n\n"
+                "Research strategy:\n"
+                "1. FIRST call tavily_search (if available) for live web results about latest trending AI news.\n"
+                "2. If Tavily is unavailable, use pytrends_search for search spikes.\n"
+                "3. Cross-check with rss_headlines.\n"
+                f"4. Consider past performance: {past_performance_hint}\n\n"
+                "Output a JSON with:\n"
+                "{{\n"
+                "  \"chosen_topic\": \"<one clear topic title>\",\n"
+                "  \"research_summary\": \"<3 paragraphs: what it is, why it's viral, key facts>\",\n"
+                "  \"trending_score\": <0.0 to 1.0>,\n"
+                "  \"sources\": [\"<source1>\", \"<source2>\"]\n"
+                "}}\n"
+                "Respond ONLY with this JSON. No markdown fences, no ```json or ``` blocks."
+            )
 
         prompt = ChatPromptTemplate.from_messages([
             ("system", system_prompt),
@@ -202,9 +241,14 @@ def research_node(state: GhostCreatorState) -> dict:
             else:
                 raise parse_exc
 
+        # When the user provided a topic, keep it EXACTLY — never let the agent
+        # swap it out. The agent's JSON is used only to enrich research_summary.
+        final_topic = topic_hint if user_provided else parsed.get("chosen_topic", topic_hint)
+        if user_provided and not final_topic.strip():
+            final_topic = topic_hint
         return {
-            "topic": parsed["chosen_topic"],
-            "research_summary": parsed["research_summary"],
+            "topic": final_topic,
+            "research_summary": parsed.get("research_summary", f"Research on: {final_topic}."),
             "trending_score": float(parsed.get("trending_score", 0.5)),
             "research_sources": parsed.get("sources", []),
             "past_performance_hint": past_performance_hint,

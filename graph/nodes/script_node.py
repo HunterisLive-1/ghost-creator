@@ -86,6 +86,8 @@ def script_node(state: GhostCreatorState) -> dict:
     language = state.get("language", "hinglish")
     topic = state.get("topic", "")
     run_id = state.get("run_id", "")
+    research_summary = state.get("research_summary", "") or ""
+    past_performance_hint = state.get("past_performance_hint", "") or ""
     
     from graph.nodes.research_node import emit_progress
 
@@ -181,7 +183,9 @@ User's original script:
                     lang=language,
                     target_duration=target_duration,
                     script_config=script_cfg,
-                    n_segments=n_segs_override
+                    n_segments=n_segs_override,
+                    research_summary=research_summary,
+                    past_performance_hint=past_performance_hint,
                 )
                 script_dict = _shape_documentary_script(raw_doc_script, topic)
             else:
@@ -193,7 +197,9 @@ User's original script:
                     target_duration=target_duration,
                     aspect_ratio=aspect_ratio,
                     image_count=image_count,
-                    script_config=script_cfg
+                    script_config=script_cfg,
+                    research_summary=research_summary,
+                    past_performance_hint=past_performance_hint,
                 )
                 
                 script_dict = {

@@ -132,12 +132,13 @@ export function EditorTab({ runDir, onClearRunDir }: Props) {
     }
   };
 
-  const handleExport = async () => {
-    if (!activeRunDir || !editorData) return;
+  const handleExport = async (projectOverride?: EditorJson) => {
+    const toSave = projectOverride ?? editorData;
+    if (!activeRunDir || !toSave) return;
     setSaving(true);
     setLogs([]);
     try {
-      await api.saveEditor(activeRunDir, editorData);
+      await api.saveEditor(activeRunDir, toSave);
       setSaving(false);
       setRerendering(true);
       setLogs(["[START] Connecting to FFmpeg re-render queue…"]);
@@ -166,7 +167,7 @@ export function EditorTab({ runDir, onClearRunDir }: Props) {
         stockClips={stockClips}
         onEditorDataChange={setEditorData}
         onSave={() => void handleSave()}
-        onExport={() => void handleExport()}
+        onExport={(p) => void handleExport(p)}
         onBack={handleBack}
         saving={saving}
         rerendering={rerendering}
