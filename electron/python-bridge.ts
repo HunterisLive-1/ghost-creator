@@ -48,6 +48,9 @@ export class PythonBridge {
       GHOST_API_HOST: DEFAULT_HOST,
       GHOST_API_PORT: String(DEFAULT_PORT),
       PYTHONUNBUFFERED: "1",
+      // Force UTF-8 so emoji in Python print()/logs don't crash on Windows cp1252.
+      PYTHONUTF8: "1",
+      PYTHONIOENCODING: "utf-8",
     };
 
     this.proc = spawn(cmd, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });

@@ -151,6 +151,58 @@ def _hindi_cinematic_monologue_block(lang: str) -> str:
     )
 
 
+def _omnivoice_native_script_block(lang: str, tts_backend: str) -> str:
+    """
+    OmniVoice is a voice-cloning TTS: the cloned voice mispronounces Latin-script
+    English words embedded inside a non-English narration. When OmniVoice is the
+    selected backend (and narration is not English), force the spoken voiceover to
+    stay entirely in the native script.
+    """
+    if (tts_backend or "").strip().lower() != "omnivoice":
+        return ""
+    code = (lang or "").lower().strip()
+    if code in ("en", "hinglish"):   # English / Roman script narration — nothing to enforce
+        return ""
+    lang_display, _ = _lang_display_and_script(code)
+    return (
+        "\n════════════════════════════════════════════════════════\n"
+        f"OMNIVOICE TTS — NATIVE-SCRIPT RULE (CRITICAL for {lang_display} pronunciation):\n"
+        "- The voiceover is spoken by a CLONED voice that mispronounces embedded English / Roman words.\n"
+        f"- Write the spoken voiceover (and every segment 'voiceover') ENTIRELY in the native {lang_display} script.\n"
+        "- Do NOT mix English words or Roman/Latin spellings inside the spoken text. Translate or\n"
+        "  transliterate common English/technical terms into the native script "
+        "(Hindi e.g.: video→वीडियो, AI→ए.आई., internet→इंटरनेट, mobile→मोबाइल).\n"
+        "- Keep unavoidable proper nouns minimal and spell them phonetically in the native script.\n"
+        "- This applies ONLY to the spoken voiceover — image_prompts stay English and YouTube\n"
+        "  metadata follows its own rules.\n"
+        "════════════════════════════════════════════════════════\n"
+    )
+
+
+def _omnivoice_expressive_tags_block(tts_backend: str) -> str:
+    """
+    Allow the script to use OmniVoice's official inline non-verbal SOUND tags
+    (rendered as real sounds, never read aloud) for a more human voiceover.
+    Only the exact supported tags are permitted; everything else is forbidden
+    (and is stripped before synthesis as a safety net). Off when disabled in config.
+    """
+    if (tts_backend or "").strip().lower() != "omnivoice":
+        return ""
+    if not config.get("tts.omnivoice_nonverbal_tags", True):
+        return ""
+    return (
+        "\n════════════════════════════════════════════════════════\n"
+        "OMNIVOICE EXPRESSIVE SOUND TAGS (optional — narrow exception to the no-bracket rule):\n"
+        "- You MAY insert these EXACT tags inline, ONLY where it genuinely fits, to add a human touch: "
+        "[laughter], [sigh]. OmniVoice renders them as real sounds — they are NOT read aloud.\n"
+        "- Use them VERY sparingly: at most once or twice in the whole script (a Short may have none). "
+        "Place a tag right before the words it colors, e.g. '[sigh] yeh sach mein mushkil tha.'\n"
+        "- Do NOT use any other bracketed words or emotion labels (e.g. [excited], [happy], [angry], "
+        "[whispering]) — those are NOT supported and would be read out loud. Only the two tags above are allowed.\n"
+        "════════════════════════════════════════════════════════\n"
+    )
+
+
 def _research_facts_block(research_summary: str) -> str:
     """
     Inject the facts gathered by the research node so the script is grounded in
@@ -270,6 +322,7 @@ def _build_prompt(
     composition_hint: str,
     research_summary: str = "",
     past_performance_hint: str = "",
+    tts_backend: str = "",
 ) -> str:
     """
     Build the full Gemini prompt for the given topic and voiceover language.
@@ -282,6 +335,7 @@ def _build_prompt(
     lang_display, script_rule = _lang_display_and_script(lang)
     voiceover_plain_rules = _voiceover_plain_format_rules()
     hindi_style = _hindi_cinematic_monologue_block(lang)
+    omnivoice_block = _omnivoice_native_script_block(lang, tts_backend) + _omnivoice_expressive_tags_block(tts_backend)
     youtube_meta_rules = _youtube_metadata_rules(lang, lang_display)
     research_block = _research_facts_block(research_summary)
     performance_block = _performance_hint_block(past_performance_hint)
@@ -312,7 +366,7 @@ IMPORTANT LANGUAGE RULES:
 - "english_subtitle_text" MUST be in plain English, no emojis, no special characters.
 - "image_prompts" MUST always be in English (for Stable Diffusion quality).
 {youtube_meta_rules}
-{voiceover_plain_rules}{hindi_style}
+{voiceover_plain_rules}{hindi_style}{omnivoice_block}
 
 Output ONLY a valid JSON object. No markdown fences, no extra text.
 
@@ -859,6 +913,7 @@ def generate_script(
         composition_hint=composition_hint,
         research_summary=research_summary,
         past_performance_hint=past_performance_hint,
+        tts_backend=cfg.get("tts_backend", "") or config.get("tts.backend", ""),
     )
 
     if provider == "openai":
@@ -923,6 +978,7 @@ def _build_documentary_prompt(
     compact: bool = False,
     research_summary: str = "",
     past_performance_hint: str = "",
+    tts_backend: str = "",
 ) -> str:
     """
     Build the Gemini prompt for one documentary chunk.
@@ -934,6 +990,7 @@ def _build_documentary_prompt(
     lang_display, script_rule = _lang_display_and_script(lang)
     voiceover_plain = _voiceover_plain_format_rules()
     hindi_style = _hindi_cinematic_monologue_block(lang)
+    omnivoice_block = _omnivoice_native_script_block(lang, tts_backend) + _omnivoice_expressive_tags_block(tts_backend)
     youtube_meta_rules = _youtube_metadata_rules(lang, lang_display)
     # Only the first chunk (or single-call) gets the heavy research block, to avoid
     # repeating the same facts in every chapter of a long video.
@@ -956,7 +1013,7 @@ Topic: "{topic}"
 Language: {lang_display}. voiceover in {lang_display}; video_query in English.
 Segments: exactly {num_segments}. Total voiceover ~{target_words} words (~{per_seg_words}/segment).
 {tone_line}
-{research_block}{performance_block}
+{omnivoice_block}{research_block}{performance_block}
 RETENTION: segment 1 voiceover MUST open with a curiosity-gap hook (no generic intro),
 keep an open loop running, and the LAST segment must pay it off + end with a CTA that asks
 a question to drive comments. Use the concrete facts above; vary sentence length.
@@ -1019,7 +1076,7 @@ LANGUAGE RULES:
 - "voiceover" fields MUST be in {lang_display}. {script_rule}
 - "video_query" fields MUST be in English (for YouTube search).
 {youtube_meta_rules}
-{voiceover_plain}{hindi_style}
+{voiceover_plain}{hindi_style}{omnivoice_block}
 Output ONLY valid JSON. No markdown fences, no extra text.
 
 ════════════════════════════════════════════════════════
@@ -1148,6 +1205,7 @@ def _generate_documentary_chunked(
             prev_ending=prev_ending,
             research_summary=research_summary,
             past_performance_hint=past_performance_hint,
+            tts_backend=cfg.get("tts_backend", "") or config.get("tts.backend", ""),
         )
 
         if provider == "openai":
@@ -1235,6 +1293,7 @@ def generate_documentary_script(
         compact=use_compact,
         research_summary=research_summary,
         past_performance_hint=past_performance_hint,
+        tts_backend=cfg.get("tts_backend", "") or config.get("tts.backend", ""),
     )
 
     if provider == "openai":

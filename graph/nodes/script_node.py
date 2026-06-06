@@ -83,13 +83,30 @@ def _voiceover_to_segments(voiceover_text: str, image_prompts: list) -> list[dic
 def script_node(state: GhostCreatorState) -> dict:
     """LangGraph node to write/polish the video script."""
     mode = state.get("mode", "shorts")
-    language = state.get("language", "hinglish")
+    requested_language = state.get("language", "hinglish")
     topic = state.get("topic", "")
     run_id = state.get("run_id", "")
     research_summary = state.get("research_summary", "") or ""
     past_performance_hint = state.get("past_performance_hint", "") or ""
-    
+
+    # For OmniVoice voice-cloning, align narration language to the reference
+    # transcript's script (e.g. hinglish → hi) so the cloned voice pronounces it.
+    from modules.tts_lang_support import effective_narration_language
+    language = effective_narration_language(requested_language)
+    if language != requested_language:
+        log.info(
+            f"OmniVoice clone: narration language {requested_language!r} → {language!r} "
+            "to match reference transcript script."
+        )
+
     from graph.nodes.research_node import emit_progress
+    if language != requested_language:
+        emit_progress(
+            2,
+            f"🎙️ OmniVoice: narration {requested_language} → {language} (matches your reference voice).",
+            "INFO",
+            run_id,
+        )
 
     try:
         script_dict = {}
@@ -215,6 +232,7 @@ User's original script:
         emit_progress(2, "✅ Script writing completed.", "SUCCESS", run_id)
         return {
             "script": script_dict,
+            "language": language,   # may be upgraded (e.g. hinglish → hi) for OmniVoice
             "script_version": state.get("script_version", 0) + 1,
             "script_attempts": state.get("script_attempts", 0) + 1,
             "last_failed_node": ""

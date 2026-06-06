@@ -55,6 +55,9 @@ DEFAULT_CONFIG: dict = {
         "omnivoice_voice_gender": "",
         "omnivoice_extra_instruct": "",
         "omnivoice_language_hint": "",
+        # Allow OmniVoice's official inline non-verbal sound tags ([laughter], [sigh])
+        # in the script. Unsupported tags are always stripped before synthesis.
+        "omnivoice_nonverbal_tags": True,
         "elevenlabs_voice_id": "",
         "elevenlabs_stability": 0.30,
         "elevenlabs_similarity_boost": 0.85,
@@ -136,6 +139,8 @@ DEFAULT_CONFIG: dict = {
         "language": "hi",
         "upload_mode": "unlisted",
         "upload_enabled": True,
+        # Declare "Altered content" (AI / synthetic media) during YouTube upload.
+        "declare_altered_content": True,
         "output_folder": "output",
         "gemini_model": "gemini-3.1-flash-lite",
         "chrome_profiles": [],
@@ -151,6 +156,10 @@ DEFAULT_CONFIG: dict = {
         "max_parallel_images": 4,
         "seo_enabled": True,
         "error_recovery_enabled": True,
+    },
+    "auto_mode": {
+        "enabled": False,            # background scheduler on/off
+        "autostart_enabled": False,  # mirror of Windows login-item state (informational)
     },
 }
 
@@ -178,6 +187,7 @@ ENV_LOCAL_MAP: dict[str, tuple[str, type]] = {
     "OMNIVOICE_VOICE_GENDER":     ("tts.omnivoice_voice_gender",         str),
     "OMNIVOICE_EXTRA_INSTRUCT":   ("tts.omnivoice_extra_instruct",       str),
     "OMNIVOICE_LANGUAGE_HINT":    ("tts.omnivoice_language_hint",        str),
+    "OMNIVOICE_NONVERBAL_TAGS":   ("tts.omnivoice_nonverbal_tags",       bool),
     "ELEVENLABS_VOICE_ID":        ("tts.elevenlabs_voice_id",            str),
     "VOICE_POST_PROCESS":         ("tts.voice_post_process",             int),
     "VOICE_POST_TARGET_LUFS":     ("tts.voice_post_target_lufs",         float),
@@ -197,6 +207,7 @@ ENV_LOCAL_MAP: dict[str, tuple[str, type]] = {
     "LANGUAGE":                   ("pipeline.language",                  str),
     "UPLOAD_MODE":                ("pipeline.upload_mode",               str),
     "UPLOAD_ENABLED":             ("pipeline.upload_enabled",            bool),
+    "DECLARE_ALTERED_CONTENT":    ("pipeline.declare_altered_content",   bool),
     "OUTPUT_FOLDER":              ("pipeline.output_folder",             str),
     "GEMINI_MODEL":               ("pipeline.gemini_model",              str),
     "SKIP_HUMAN_REVIEW":          ("pipeline.skip_human_review",         bool),
@@ -205,6 +216,9 @@ ENV_LOCAL_MAP: dict[str, tuple[str, type]] = {
     "MAX_PARALLEL_IMAGES":        ("pipeline.max_parallel_images",       int),
     "SEO_ENABLED":                ("pipeline.seo_enabled",               bool),
     "ERROR_RECOVERY_ENABLED":     ("pipeline.error_recovery_enabled",    bool),
+    # Auto Mode
+    "AUTO_MODE_ENABLED":          ("auto_mode.enabled",                  bool),
+    "AUTO_MODE_AUTOSTART":        ("auto_mode.autostart_enabled",        bool),
 }
 
 

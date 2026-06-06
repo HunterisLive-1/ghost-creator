@@ -350,11 +350,14 @@ def _write_documentary_ass(
     t0 = 0.0
     events: list[str] = []
     for seg, dur in zip(segments, durs):
+        from modules.tts_lang_support import strip_speech_tags
         lang = (subtitle_style or {}).get("language", "voiceover")
         if lang == "en":
             body = (seg.get("english_subtitle_text") or seg.get("english_subtitle") or seg.get("voiceover") or "").strip()
         else:
             body = (seg.get("voiceover") or "").strip()
+        # Drop any OmniVoice non-verbal/markup tags so captions stay clean.
+        body = strip_speech_tags(body)
         if not body:
             t0 += dur
             continue

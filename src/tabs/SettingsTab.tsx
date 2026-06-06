@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, getApiBaseUrl } from "../api/client";
 import { theme } from "../theme/tokens";
+import AutoModePanel from "../components/AutoModePanel";
 
 interface Props {
   onBackendChange: () => void;
@@ -1777,6 +1778,19 @@ export function SettingsTab({ onBackendChange }: Props) {
                       placeholder="optional, e.g. speak slowly with warmth"
                     />
                   </Row>
+                  <label style={{ ...styles.checkRow, marginTop: 8 }}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(g("tts.omnivoice_nonverbal_tags", true))}
+                      onChange={(e) => set("tts.omnivoice_nonverbal_tags", e.target.checked)}
+                    />
+                    Expressive sound tags ([laughter], [sigh])
+                  </label>
+                  <p style={styles.hint}>
+                    Lets the script use OmniVoice's real non-verbal sounds for a more human
+                    voiceover. Any unsupported emotion tag is always stripped, so OmniVoice
+                    never reads a flag aloud.
+                  </p>
                   <p style={styles.hint}>
                     Gender / style / preset values are sent straight to your OmniVoice server.
                     Pick a suggestion or type any value your build supports.
@@ -1808,6 +1822,10 @@ export function SettingsTab({ onBackendChange }: Props) {
             </Row>
           </div>
         )}
+      </Section>
+
+      <Section title="AUTO MODE">
+        <AutoModePanel />
       </Section>
 
       <Section title="RUN BEHAVIOR">
@@ -1860,6 +1878,11 @@ export function SettingsTab({ onBackendChange }: Props) {
               </select>
             </div>
             <div style={styles.cardHint}>unlisted = link-only | public = all | private = only you | draft = save only</div>
+            <label style={{ ...styles.checkRow, marginTop: 8 }}>
+              <input type="checkbox" checked={Boolean(g("pipeline.declare_altered_content", true))} onChange={(e) => set("pipeline.declare_altered_content", e.target.checked)} />
+              Declare altered / AI content
+            </label>
+            <div style={styles.cardHint}>Selects YouTube's "Altered content" = Yes (AI/synthetic) to stay compliant</div>
           </div>
 
           {/* Card 5: AI Script Provider */}
@@ -2052,7 +2075,39 @@ export function SettingsTab({ onBackendChange }: Props) {
             setNewProfileName("");
             load();
           }}>+ SETUP PROFILE</button>
+          <button type="button" style={{ ...styles.actionBtn, marginTop: 0 }} onClick={async () => {
+            if (!window.electronAPI) {
+              alert("Browsing is only available in the desktop app.");
+              return;
+            }
+            const dir = await window.electronAPI.openDirectory({
+              title: "Select an existing Chrome profile folder (e.g. GhostCreator_...)",
+            });
+            if (!dir) return;
+            const folderBase = dir.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Imported Profile";
+            const name = newProfileName.trim() || folderBase;
+            const updated: ChromeProfile[] = [
+              ...profiles,
+              { name, path: dir.replace(/\\/g, "/"), profile_name: "Default" },
+            ];
+            const newIndex = updated.length - 1;
+            setProfiles(updated);
+            set("pipeline.chrome_profiles", updated);
+            set("pipeline.active_profile_index", newIndex);
+            setActiveProfile(newIndex);
+            await api.patchConfig({
+              "pipeline.chrome_profiles": updated,
+              "pipeline.active_profile_index": newIndex,
+            });
+            await api.saveConfig();
+            setNewProfileName("");
+            alert(`Existing profile '${name}' added.`);
+          }}>📂 LOAD EXISTING</button>
         </div>
+        <p style={styles.hint}>
+          Load existing: pick a Chrome profile folder you already created (e.g. a
+          <code> GhostCreator_… </code> folder) so you don't have to log in again.
+        </p>
 
         <p style={{ ...styles.sectionTitle, marginTop: 16 }}>LOGO WATERMARK</p>
         <label style={styles.checkRow}>

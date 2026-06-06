@@ -1,1 +1,1 @@
-# backends/ — Ghost Creator AI v4.4.0 backend implementations
+# backends/ — Ghost Creator AI v4.5.0 backend implementations

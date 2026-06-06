@@ -53,6 +53,7 @@ class GhostCreatorState(TypedDict):
     # ── Assembly & Upload ──────────────────────────────────────────
     video_path: str
     upload_status: dict                 # {"ok", "url", "video_id", "error"}
+    skip_upload: bool                   # Auto Mode: generate + hold MP4, upload later
 
     # ── Agentic Error Recovery ─────────────────────────────────────
     errors: Annotated[list[str], operator.add]
@@ -93,6 +94,7 @@ def default_state() -> GhostCreatorState:
         "seo_optimized": False,
         "video_path": "",
         "upload_status": {},
+        "skip_upload": False,
         "errors": [],
         "retry_counts": {},
         "last_failed_node": "",

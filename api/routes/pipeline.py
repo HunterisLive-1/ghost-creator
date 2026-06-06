@@ -140,45 +140,68 @@ def _run_graph_in_background(thread_id: str, input_val: Any = None):
 
 
 
-@router.post("/start")
-def pipeline_start(body: StartBody) -> dict:
+def start_run(
+    topic: str | None = None,
+    mode: str = "shorts",
+    custom_script: str = "",
+    *,
+    skip_upload: bool = False,
+    language: str | None = None,
+    run_id: int | None = None,
+) -> tuple[int, str]:
+    """Build initial state and kick off a fresh LangGraph run in the background.
+
+    Shared by the HTTP /start endpoint and the Auto Mode scheduler. Returns
+    ``(run_id, thread_id)``. When ``skip_upload`` is True the upload node no-ops
+    so the finished MP4 is held for a later scheduled upload (Auto Mode).
+    """
     global _active_thread_id, _active_run_id
-    
+
     from graph.state import default_state
-    
-    # Stop existing run if any
+
+    # Drop reference to any previous run, clear the progress buffer.
     _active_thread_id = None
-    
-    # Clear progress buffer for new run
     _broadcaster.clear_buffer()
-    
-    run_id_val = body.run_id if body.run_id is not None else next_run_id()
+
+    run_id_val = run_id if run_id is not None else next_run_id()
     # Use UUID suffix to guarantee a fresh checkpoint every run.
     # Reusing the same thread_id (e.g. "run_1") would cause LangGraph to resume
     # the old checkpoint and inherit accumulated `errors` from previous failed runs.
     thread_id = f"run_{run_id_val}_{uuid.uuid4().hex[:8]}"
     _active_thread_id = thread_id
     _active_run_id = run_id_val      # store integer so WS messages carry the right id
-    
+
     # Build base directory for the run
     from core.pipeline_runner import _make_run_dir, OUTPUT_DIR
-    title_hint = body.topic or "custom_script"
+    title_hint = topic or "custom_script"
     run_dir = _make_run_dir(title_hint, config, OUTPUT_DIR)
-    
+
     # Initialize state
     initial_state = default_state()
     initial_state.update({
-        "mode": body.mode,
-        "topic": body.topic or "",
-        "user_custom_script": body.custom_script,
+        "mode": mode,
+        "topic": topic or "",
+        "user_custom_script": custom_script,
         "run_id": thread_id,
         "run_dir": str(run_dir),
-        "language": config.get("pipeline.language", "hinglish"),
+        "language": language or config.get("pipeline.language", "hinglish"),
+        "skip_upload": skip_upload,
     })
-    
+
     # Run graph in background thread
     _run_graph_in_background(thread_id, initial_state)
-    
+
+    return run_id_val, thread_id
+
+
+@router.post("/start")
+def pipeline_start(body: StartBody) -> dict:
+    run_id_val, _ = start_run(
+        topic=body.topic,
+        mode=body.mode,
+        custom_script=body.custom_script,
+        run_id=body.run_id,
+    )
     return {"ok": True, "run_id": run_id_val}
 
 

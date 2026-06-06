@@ -170,6 +170,85 @@ async def _handle_ad_suitability(page) -> bool:
     return True
 
 
+async def _set_altered_content(page, declare: bool, progress: Callable) -> None:
+    """Set YouTube's 'AI use' / 'Altered content' disclosure during upload.
+
+    YouTube requires disclosure when AI is used to generate/edit realistic
+    content. Not declaring it can cause issues later (penalties / monetization
+    review), so we set it explicitly during upload.
+
+    declare=True  → select 'Yes'   declare=False → select 'No'
+
+    Current UI is the "AI use" section with plain radio buttons whose label is
+    just "Yes"/"No" (older UI used name=VIDEO_HAS_ALTERED_CONTENT_*). On the
+    upload dialog this can sit under 'Show more' / 'More options'.
+    """
+    want = "Yes" if declare else "No"
+
+    # CSS fallback for the older "Altered content" UI (named radios).
+    fallback_selectors = [
+        f'tp-yt-paper-radio-button[name="VIDEO_HAS_ALTERED_CONTENT_{want.upper()}"]',
+        f'ytcp-radio-button[name="VIDEO_HAS_ALTERED_CONTENT_{want.upper()}"]',
+        f'[name="VIDEO_HAS_ALTERED_CONTENT_{want.upper()}"]',
+    ]
+
+    async def _find_radio():
+        """Return a visible locator for the desired Yes/No radio, or None."""
+        # Primary: accessible-name match (current "AI use" radios → label Yes/No).
+        # exact=True avoids matching "Yes, it's made for kids" on the audience radios.
+        try:
+            loc = page.get_by_role("radio", name=want, exact=True).first
+            if await loc.is_visible(timeout=1_500):
+                return loc
+        except Exception:
+            pass
+        for sel in fallback_selectors:
+            try:
+                loc = page.locator(sel).first
+                if await loc.is_visible(timeout=1_000):
+                    return loc
+            except Exception:
+                continue
+        return None
+
+    radio = await _find_radio()
+
+    # The control may be collapsed under 'More options' / 'Show more' — expand it.
+    if radio is None:
+        for more_sel in [
+            'ytcp-button#toggle-button',
+            'ytcp-button:has-text("More options")',
+            'button:has-text("More options")',
+            'button:has-text("Show more")',
+            '#toggle-button',
+        ]:
+            try:
+                el = page.locator(more_sel).first
+                if await el.is_visible(timeout=3_000):
+                    await el.click()
+                    await page.wait_for_timeout(1_500)
+                    break
+            except Exception:
+                continue
+        radio = await _find_radio()
+
+    if radio is None:
+        log.warning("AI-use / altered-content radio not found — disclosure left at default.")
+        return
+
+    progress("Setting AI-use content disclosure …")
+    try:
+        await radio.scroll_into_view_if_needed()
+        if await _is_checked_or_aria_true(radio):
+            log.info(f"AI-use disclosure already → {want}")
+        else:
+            await radio.click()
+            log.info(f"AI-use disclosure set → {want}")
+        await page.wait_for_timeout(500)
+    except Exception as exc:
+        log.warning(f"Failed to set AI-use disclosure: {exc}")
+
+
 async def _navigate_to_visibility(page, progress: Callable) -> None:
     """
     Adaptively click NEXT through all upload wizard steps until we reach
@@ -245,6 +324,60 @@ async def _is_upload_wizard_next_enabled(page) -> bool:
     return False
 
 
+async def _upload_percent(page) -> int | None:
+    """Best-effort current upload percentage from the progress label, or None."""
+    import re as _re
+    for sel in (
+        "ytcp-video-upload-progress",
+        "span.ytcp-video-upload-progress",
+        ".progress-label",
+        "ytcp-uploads-dialog .progress-label",
+    ):
+        try:
+            loc = page.locator(sel).first
+            if not await loc.is_visible(timeout=600):
+                continue
+            txt = (await loc.inner_text()).strip().lower()
+            if not txt:
+                continue
+            m = _re.search(r"(\d{1,3})\s*%", txt)
+            if m:
+                return min(100, int(m.group(1)))
+        except Exception:
+            continue
+    return None
+
+
+async def _still_uploading(page) -> bool:
+    """True while the file is still transferring to YouTube (e.g. 'Uploading 42%').
+
+    This is the veto that prevents racing ahead: the wizard's Next button is
+    enabled DURING upload, so it must never be treated as 'upload finished'.
+    """
+    for sel in (
+        "ytcp-video-upload-progress",
+        "span.ytcp-video-upload-progress",
+        ".progress-label",
+        "ytcp-uploads-dialog .progress-label",
+    ):
+        try:
+            loc = page.locator(sel).first
+            if not await loc.is_visible(timeout=600):
+                continue
+            txt = (await loc.inner_text()).strip().lower()
+            if not txt:
+                continue
+            # Once the transfer is done the copy switches to complete/processing.
+            if "upload complete" in txt or "processing" in txt or "finished" in txt:
+                return False
+            if "uploading" in txt:
+                pct = await _upload_percent(page)
+                return pct is None or pct < 100   # uploading, not yet 100%
+        except Exception:
+            continue
+    return False
+
+
 async def _progress_bar_suggests_upload_complete(page) -> bool:
     """True if the upload progress UI shows 100% / complete (best-effort)."""
     try:
@@ -286,14 +419,20 @@ async def _has_explicit_upload_complete_text(page) -> bool:
 async def _upload_completion_pulse(page) -> tuple[bool, str]:
     """
     One poll for “file transfer finished” on the Details step.
-    Prefer Next enabled (YouTube enables it when the file is on their servers).
+
+    The wizard's Next button is enabled WHILE the file is still uploading, so we
+    must veto on an active upload first, then trust the explicit complete/processing
+    copy (or 100% bar). 'Next enabled' is only a last-resort signal once there is
+    no active upload — this is what stops videos landing in Draft.
     """
-    if await _is_upload_wizard_next_enabled(page):
-        return True, "Next button enabled"
+    if await _still_uploading(page):
+        return False, "still uploading"
     if await _has_explicit_upload_complete_text(page):
         return True, "Upload complete (copy)"
     if await _progress_bar_suggests_upload_complete(page):
         return True, "Progress 100%"
+    if await _is_upload_wizard_next_enabled(page):
+        return True, "Next enabled (no active upload)"
     return False, ""
 
 
@@ -313,6 +452,7 @@ async def _wait_for_upload_complete(page, progress: Callable, timeout: int) -> N
     stable = 0
     last_reason = ""
 
+    last_pct = -1
     while time.monotonic() < deadline:
         ok, reason = await _upload_completion_pulse(page)
         if ok:
@@ -326,6 +466,10 @@ async def _wait_for_upload_complete(page, progress: Callable, timeout: int) -> N
                 return
         else:
             stable = 0
+            pct = await _upload_percent(page)
+            if pct is not None and pct != last_pct:
+                last_pct = pct
+                progress(f"Uploading file to YouTube … {pct}%")
         await page.wait_for_timeout(3_000)
 
     await page.screenshot(path=_screenshot_path("upload_not_complete_timeout"))
@@ -419,6 +563,7 @@ async def _upload(
     upload_complete_timeout = int(config.get("pipeline.upload_complete_timeout_ms", 900_000))
     post_publish_grace_ms = int(config.get("pipeline.post_publish_grace_ms", 12_000))
     vis_mode = str(config.get("pipeline.upload_mode", "unlisted")).lower().strip()
+    declare_altered = bool(config.get("pipeline.declare_altered_content", True))
 
     profiles   = config.get("pipeline.chrome_profiles", [])
     active_idx = config.get("pipeline.active_profile_index", 0)
@@ -440,8 +585,14 @@ async def _upload(
             channel       = "chrome",
             headless      = headless,
             slow_mo       = slow_mo,
+            # no_viewport lets Chrome use the real window size; without it Playwright
+            # forces a fixed 1280x720 viewport (the "half screen" look). --start-maximized
+            # fills the screen when headed; --window-size sizes it when headless.
+            no_viewport   = True,
             args          = [
                 "--start-maximized",
+                "--window-size=1920,1080",
+                "--window-position=0,0",
                 "--no-sandbox",
                 "--disable-blink-features=AutomationControlled",
                 "--disable-infobars",
@@ -665,8 +816,16 @@ async def _upload(
                 else:
                     log.warning("'More options' button not found — tags skipped.")
 
+            # ── 9.5 Altered / AI content disclosure (DETAILS PAGE) ────────────
+            await _set_altered_content(page, declare_altered, progress)
+
             # ── 10. Upload Thumbnail (DETAILS PAGE — before NEXT×3) ───────────
             await _upload_thumbnail_on_details_page(page, thumbnail, progress)
+
+            # ── 10.5 Final guard: never advance while the file is still uploading ──
+            if await _still_uploading(page):
+                progress("File still uploading — holding before publish …")
+                await _wait_for_upload_complete(page, progress, timeout=upload_complete_timeout)
 
             # ── 11. Navigate to Visibility (adaptive — handles new Ad Suitability step) ──
             await _navigate_to_visibility(page, progress)

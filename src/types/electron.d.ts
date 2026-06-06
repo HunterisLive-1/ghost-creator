@@ -5,6 +5,8 @@ export interface ElectronAPI {
   openPath: (filePath: string) => Promise<string>;
   showItemInFolder: (filePath: string) => Promise<void>;
   openExternal: (url: string) => Promise<void>;
+  getAutostart: () => Promise<boolean>;
+  setAutostart: (enabled: boolean) => Promise<{ ok: boolean; openAtLogin?: boolean; error?: string }>;
 }
 
 declare global {

@@ -106,11 +106,21 @@ def _reference_wav_duration_sec(path: str) -> float | None:
     return None
 
 
-def _effective_omnivoice_lang(pipeline_lang: str) -> str:
-    """k2-fsa OmniVoice language tag (e.g. Odia ISO `or` → API `ory`)."""
-    from modules.tts_lang_support import resolve_omnivoice_language_tag
+def _effective_omnivoice_lang(pipeline_lang: str, text: str = "") -> str:
+    """k2-fsa OmniVoice language tag (e.g. Odia ISO `or` → API `ory`).
+
+    When no explicit hint is set, prefer the script actually present in the
+    narration ``text`` (then the reference transcript) so the language flag
+    always matches what will be spoken — this avoids cases like a Devanagari
+    script being tagged ``en`` (which mispronounces it).
+    """
+    from modules.tts_lang_support import detect_text_language, resolve_omnivoice_language_tag
 
     hint = (config.get("tts.omnivoice_language_hint", "") or "").strip()
+    if not hint or hint.lower() in ("auto", "none", "default"):
+        detected = detect_text_language(text) or detect_text_language(_manual_ref_transcript())
+        if detected and detected != "en":
+            return resolve_omnivoice_language_tag(detected, "")
     return resolve_omnivoice_language_tag(pipeline_lang, hint)
 
 
@@ -324,7 +334,7 @@ class OmniVoiceTTS(TTSBackend):
             if vn:
                 data["ref_voice_name"] = vn
 
-            lang_ov = _effective_omnivoice_lang(language)
+            lang_ov = _effective_omnivoice_lang(language, text)
             if lang_ov and lang_ov.lower() not in ("auto", "none", "default"):
                 data["language"] = lang_ov
 
@@ -338,7 +348,7 @@ class OmniVoiceTTS(TTSBackend):
         else:
             extra_instruct = config.get("tts.omnivoice_extra_instruct", "")
             design_voice = config.get("tts.omnivoice_design_voice", "custom")
-            lang_ov = _effective_omnivoice_lang(language)
+            lang_ov = _effective_omnivoice_lang(language, text)
             form: dict = {
                 "text": text,
                 "speaking_style": speaking_style,
@@ -377,7 +387,13 @@ class OmniVoiceTTS(TTSBackend):
                 "Server console window mein error check karo."
             )
 
+        from modules.tts_lang_support import sanitize_omnivoice_text
+
         text = _normalize_input_text((text or "").strip())
+        # Strip any emotion/markup tag the model would read aloud; keep the official
+        # non-verbal sound tags ([laughter], [sigh], …) when enabled.
+        keep_nonverbal = bool(config.get("tts.omnivoice_nonverbal_tags", True))
+        text = sanitize_omnivoice_text(text, keep_nonverbal=keep_nonverbal)
         mode = _omnivoice_mode()
         self._cb(
             f"🎙️ Voice generate ho raha hai (mode={mode}, {len(text)} chars, single pass) …"

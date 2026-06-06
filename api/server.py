@@ -18,6 +18,23 @@ if str(_root) not in sys.path:
     sys.path.insert(0, str(_root))
 
 
+def _force_utf8_streams() -> None:
+    """Force UTF-8 on stdout/stderr so emoji in print()/logs never crash.
+
+    When the API runs as a child process on Windows, stdout/stderr default to
+    cp1252; printing emoji (e.g. 🚀 in setup_chrome_profile) then raises
+    UnicodeEncodeError. Reconfiguring to UTF-8 with errors='replace' avoids it.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+        except Exception:
+            pass
+
+
+_force_utf8_streams()
+
+
 def ensure_dependencies() -> None:
     import sys
     import subprocess
@@ -41,6 +58,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from config import APP_VERSION, get_logger
+from api.routes import auto as auto_routes
 from api.routes import config as config_routes
 from api.routes import docs as docs_routes
 from api.routes import history as history_routes
@@ -78,7 +96,19 @@ async def lifespan(app: FastAPI):
     except Exception:
         pass
 
+    try:
+        from core.auto_scheduler import start_scheduler
+        start_scheduler(loop)
+    except Exception as e:
+        log.error(f"Failed to start Auto Mode scheduler: {e}", exc_info=True)
+
     yield
+
+    try:
+        from core.auto_scheduler import stop_scheduler
+        stop_scheduler()
+    except Exception:
+        pass
 
 
 app = FastAPI(title="Ghost Creator API", version=APP_VERSION, lifespan=lifespan)
@@ -100,6 +130,7 @@ app.include_router(workshop_routes.router)
 app.include_router(upload_routes.router)
 app.include_router(history_routes.router)
 app.include_router(misc_routes.router)
+app.include_router(auto_routes.router)
 
 
 @app.get("/health")

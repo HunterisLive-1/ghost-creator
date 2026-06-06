@@ -24,10 +24,6 @@ except ImportError:
           "    Run:  pip install playwright && python -m playwright install chromium")
     sys.exit(1)
 
-import re
-import threading
-import tkinter as tk
-import tkinter.messagebox as mb
 from core.config_manager import config
 
 profile_name = ""
@@ -75,33 +71,24 @@ async def _run():
 
         print("\n" + "=" * 60)
         print("  ACTION REQUIRED:")
-        print("  ► Log in to YouTube in the browser window that just opened.")
-        print("  ► Complete any OTP / 2FA steps.")
-        print("  ► Once you see YouTube Studio dashboard, come back here.")
+        print("  1. Log in to YouTube in the Chrome window that just opened.")
+        print("  2. Complete any OTP / 2FA steps.")
+        print("  3. Close ALL Chrome windows when done — the session saves automatically.")
         print("=" * 60)
-        
-        # GUI Dialog instead of terminal input for exe compatibility
-        import asyncio
-        
-        def _show_dialog_sync():
-            root = tk.Tk()
-            root.withdraw()
-            root.attributes("-topmost", True)
-            mb.showinfo(
-                "Ghost Creator AI — Chrome Login",
-                "Log in to YouTube in the Chrome window.\n\n"
-                "Complete any OTP/2FA steps.\n\n"
-                "Click OK here once you see YouTube Studio dashboard.",
-                parent=root
-            )
-            root.destroy()
-            
-        # Run blocking tkinter dialog in executor so asyncio event loop doesn't freeze
-        await asyncio.to_thread(_show_dialog_sync)
+        print("\n💾  Waiting for you to log in and close Chrome …\n")
 
-        print("💾  Saving session … (do NOT close the browser yet)")
-        await page.wait_for_timeout(2000)
-        await browser.close()
+        # Wait until the user closes the Chrome window. With a persistent
+        # context the session is saved to user_data_dir continuously, so once
+        # the browser closes the login is already on disk. (No tkinter — it is
+        # excluded from the packaged EXE, mirrors setup_meta_profile.py.)
+        try:
+            await browser.wait_for_event("close", timeout=0)
+        except Exception:
+            pass
+        try:
+            await browser.close()
+        except Exception:
+            pass
 
     print("\n✅  Profile saved! Your session is now permanent.")
     print(f"    Profile directory: {PROFILE_DIR}")

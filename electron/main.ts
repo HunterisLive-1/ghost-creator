@@ -7,12 +7,17 @@ let pythonBridge: PythonBridge | null = null;
 
 const isDev = !app.isPackaged;
 
+// Launched at Windows startup with --hidden → open minimized to the taskbar so
+// Auto Mode runs quietly in the background.
+const startMinimized = process.argv.includes("--hidden");
+
 function createWindow(apiBaseUrl: string) {
   mainWindow = new BrowserWindow({
     width: 1100,
     height: 800,
     minWidth: 800,
     minHeight: 600,
+    show: false,
     backgroundColor: "#050A10",
     title: "Ghost Creator AI — Neural Interface",
     icon: path.join(__dirname, "..", "icon.ico"),
@@ -22,6 +27,14 @@ function createWindow(apiBaseUrl: string) {
       nodeIntegration: false,
       sandbox: false,
     },
+  });
+
+  mainWindow.once("ready-to-show", () => {
+    if (startMinimized) {
+      mainWindow?.minimize();   // present in taskbar, not focused
+    } else {
+      mainWindow?.show();
+    }
   });
 
   mainWindow.webContents.on("did-finish-load", () => {
@@ -59,7 +72,21 @@ async function bootstrap() {
   }
 }
 
-app.whenReady().then(bootstrap);
+// Auto-start raises the chance of a double launch (boot + manual). Keep a single
+// instance so two processes never race the same port 8766 / auto queue.
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+  app.whenReady().then(bootstrap);
+}
 
 app.on("window-all-closed", () => {
   pythonBridge?.stop();
@@ -100,4 +127,22 @@ ipcMain.handle("shell:showItemInFolder", async (_evt, filePath: string) => {
 
 ipcMain.handle("shell:openExternal", async (_evt, url: string) => {
   await shell.openExternal(url);
+});
+
+// ── Auto Mode: run Ghost Creator AI at Windows startup ──────────────────────
+ipcMain.handle("autostart:get", () => {
+  return app.getLoginItemSettings().openAtLogin;
+});
+
+ipcMain.handle("autostart:set", (_evt, enabled: boolean) => {
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: enabled,
+      path: process.execPath,
+      args: ["--hidden"],
+    });
+    return { ok: true, openAtLogin: app.getLoginItemSettings().openAtLogin };
+  } catch (error: any) {
+    return { ok: false, error: String(error?.message || error) };
+  }
 });

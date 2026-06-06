@@ -246,7 +246,63 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ profile_index: profileIndex }),
     }),
+
+  // ── Auto Mode (scheduled topic queue) ──────────────────────────────────────
+  autoQueue: () => request<{ items: AutoQueueItem[] }>("/api/auto/queue"),
+  autoAdd: (body: {
+    topic: string;
+    scheduled_upload_time: string;
+    mode?: string;
+    language?: string;
+    footage_source?: string;
+  }) =>
+    request<{ ok: boolean; item: AutoQueueItem }>("/api/auto/queue", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  autoPatch: (id: string, body: Partial<{ topic: string; scheduled_upload_time: string; retry: boolean }>) =>
+    request<{ ok: boolean; item?: AutoQueueItem; error?: string }>(`/api/auto/queue/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  autoDelete: (id: string) =>
+    request<{ ok: boolean }>(`/api/auto/queue/${id}`, { method: "DELETE" }),
+  autoSetEnabled: (enabled: boolean) =>
+    request<{ ok: boolean; enabled: boolean }>("/api/auto/enabled", {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
+  autoStatus: () =>
+    request<{
+      enabled: boolean;
+      autostart_enabled: boolean;
+      active_item: AutoQueueItem | null;
+      counts: Record<string, number>;
+    }>("/api/auto/status"),
 };
+
+export type AutoStatus =
+  | "pending"
+  | "generating"
+  | "ready"
+  | "uploading"
+  | "done"
+  | "failed";
+
+export interface AutoQueueItem {
+  id: string;
+  topic: string;
+  mode: string;
+  language: string;
+  footage_source: string;
+  scheduled_upload_time: string;
+  status: AutoStatus;
+  run_id: string | null;
+  video_path: string | null;
+  metadata: Record<string, unknown> | null;
+  error: string | null;
+  created_at: string;
+}
 
 export interface ScriptReviewData {
   title: string;

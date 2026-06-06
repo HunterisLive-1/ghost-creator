@@ -1,6 +1,6 @@
 <div align="center">
 
-# Ghost Creator AI v4.4.0
+# Ghost Creator AI v4.5.0
 
 ### Stateful Agentic Documentary Pipeline — Electron + React GUI
 ### by [HunterIsLive](https://github.com/HunterisLive-1)

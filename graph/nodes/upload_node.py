@@ -26,10 +26,52 @@ def emit_progress(step: int, message: str, level: str = "INFO", run_id: str = ""
             "run_id": run_id,
         })
 
+def build_metadata_from_state(state: GhostCreatorState) -> dict:
+    """Assemble YouTube upload metadata from a (final) pipeline state.
+
+    Prefers SEO-optimized fields, falling back to the script's own metadata.
+    Reused by the upload node and the Auto Mode scheduler (held-MP4 upload).
+    """
+    title = state.get("seo_title")
+    desc = state.get("seo_description")
+    tags = state.get("seo_tags")
+
+    script = state.get("script") or {}
+    script_meta = script.get("metadata") or {}
+
+    if not title:
+        title = script_meta.get("title", "My Video")
+    if not desc:
+        desc = script_meta.get("description", "")
+    if not tags:
+        tags = script_meta.get("tags", [])
+
+    return {
+        "title": title,
+        "description": desc,
+        "tags": tags,
+        "thumbnail_path": state.get("thumbnail_path", ""),
+    }
+
+
 def upload_node(state: GhostCreatorState) -> dict:
     """Uploads the compiled video to YouTube Studio."""
     run_id = state.get("run_id", "")
     video_path = state.get("video_path", "")
+
+    # 0. Auto Mode: generate now, hold the MP4, upload later at the scheduled time.
+    #    The auto_scheduler performs the real upload itself, so this node no-ops.
+    if state.get("skip_upload"):
+        log.info("skip_upload set (Auto Mode) — holding video for scheduled upload.")
+        emit_progress(6, "⏸️ Video ready — held for scheduled upload.", "SUCCESS", run_id)
+        return {
+            "upload_status": {
+                "ok": True,
+                "skipped": True,
+                "reason": "Held for scheduled upload (Auto Mode)"
+            },
+            "last_failed_node": ""
+        }
 
     # 1. Check if upload is enabled in settings
     if not config.get("pipeline.upload_enabled", True):
@@ -59,26 +101,7 @@ def upload_node(state: GhostCreatorState) -> dict:
         emit_progress(6, "📤 Uploading to YouTube Studio ...", "INFO", run_id)
 
         # Get metadata from SEO optimization or fallback to script metadata
-        title = state.get("seo_title")
-        desc = state.get("seo_description")
-        tags = state.get("seo_tags")
-
-        script = state.get("script") or {}
-        script_meta = script.get("metadata") or {}
-
-        if not title:
-            title = script_meta.get("title", "My Video")
-        if not desc:
-            desc = script_meta.get("description", "")
-        if not tags:
-            tags = script_meta.get("tags", [])
-
-        metadata = {
-            "title": title,
-            "description": desc,
-            "tags": tags,
-            "thumbnail_path": state.get("thumbnail_path", "")
-        }
+        metadata = build_metadata_from_state(state)
 
         # Progress callback for playwright uploader
         def _upload_progress(msg: str) -> None:
